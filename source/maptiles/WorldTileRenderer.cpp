@@ -3,6 +3,7 @@
 #include <jibbs/maptiles/WorldTileRenderer.h>
 
 #include <QDebug>
+#include <algorithm>
 
 WorldTileRenderer::WorldTileRenderer(QObject *parent) : QObject(parent)
 {
@@ -90,89 +91,72 @@ void WorldTileRenderer::setEnabled(bool enabled)
     _enabled = enabled;
 }
 
+bool WorldTileRenderer::Tile::updateBuffer(const QRectF& rect)
+{
+    const bool allocate = !_vertexBuffer.isCreated();
+    if (!allocate && screenRect == rect)
+        return true;
+    if (allocate && !_vertexBuffer.create())
+        return false;
+    if (!_vertexBuffer.bind())
+    {
+        _vertexBuffer.destroy();
+        return false;
+    }
+
+    const float left = rect.left();
+    const float right = rect.right();
+    const float top = rect.top();
+    const float bottom = rect.bottom();
+    const float vertices[] = {
+        left, bottom, 0, right, bottom, 0, right, top, 0, left, top, 0
+    };
+    if (allocate)
+    {
+        _vertexBuffer.setUsagePattern(QOpenGLBuffer::DynamicDraw);
+        _vertexBuffer.allocate(vertices, sizeof(vertices));
+    }
+    else
+        _vertexBuffer.write(0, vertices, sizeof(vertices));
+    _vertexBuffer.release();
+    screenRect = rect;
+    return true;
+}
+
 void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
 {
-#ifdef Q_OS_WIN
-    //qDebug() << "****" << Q_FUNC_INFO << "****";
-#endif
-    const GPSLocation& loc = _getGPSOrigin;
-
-    const QString tilePath = ":/dim600";
-
-    const int lat = loc._lat;
-    const int lng = loc._lng;
-
-//#define __TILE__ADJ__
-#ifdef __TILE__ADJ__
-    QPoint topLeft = rv->toScreen(GPSLocation(lat+1,lng));
-    QPoint bottomRight = rv->toScreen(GPSLocation(lat,lng+1));
-    QSize tileSize = QRect(topLeft, bottomRight).size();
-#endif
-
     releaseAllTextures();
+    if (!_enabled)
+        return;
 
-    if( _enabled)
-    for( int x=-tileWidth; x < tileWidth; ++x)
+    const int lat = _getGPSOrigin._lat;
+    const int lng = _getGPSOrigin._lng;
+    const QRectF viewport(0, 0, _width, _height);
+    for (int x = lng - tileWidth; x < lng + tileWidth; ++x)
     {
-        for(int y = -tileHeight; y < tileHeight; ++y)
+        // The bundled SRTM tiles cover latitudes -54 through 59.
+        for (int y = std::max(lat - tileHeight, -54); y < std::min(lat + tileHeight, 60); ++y)
         {
-#ifdef __TILE__ADJ__
-            QPoint tL = QPoint(topLeft.x() + tileSize.width() *x, topLeft.y() - tileSize.height()*y);
-            QPoint bR;
-            bR.setX( tL.x()+ tileSize.width());
-            bR.setY( tL.y() + tileSize.height());
-#else
-            QPointF tL = _toScreenCallBack(GPSLocation(y+1+lat,x+lng));
-            QPointF bR = _toScreenCallBack(GPSLocation(y+lat,x+1+lng));
-#endif
-
-            if( !QRectF(tL,bR).intersects(QRectF(0,0, _width, _height)))
+            const QRectF rect(_toScreenCallBack(GPSLocation(y + 1, x)),
+                              _toScreenCallBack(GPSLocation(y, x + 1)));
+            if (!rect.intersects(viewport))
                 continue;
 
-            const QString filename = QString("%1/%2%3/%2%3%4%5.png")
-                    .arg(tilePath)
-                    .arg( (y+lat)>= 0?"n":"s")
-                    .arg( qAbs(y+lat), 2, 10, QChar('0'))
-                    .arg((x+lng) < 0 ?"w":"e")
-                    .arg(qAbs(x+lng), 3, 10, QChar('0'));
-
-            Tile t;
-
-            if( (y+lat) < 60 && (y+lat) > -55) //SRTM Data has nothing above 60 LAT
+            const QString filename = QStringLiteral(":/dim600/%1%2/%1%2%3%4.png")
+                    .arg(y >= 0 ? "n" : "s")
+                    .arg(qAbs(y), 2, 10, QChar('0'))
+                    .arg(x < 0 ? "w" : "e")
+                    .arg(qAbs(x), 3, 10, QChar('0'));
+            auto it = _textures.find(filename);
+            if (it == _textures.end())
             {
-                auto it = _textures.find(filename);
-
-                if( it != _textures.end())
-                    t.tex = it->second.tex;
-
-                if( t.tex == nullptr)
-                    t.tex = _texManager->loadTexture(filename, _minification, _magnification);
-
-                if( t.tex == nullptr)
+                auto texture = _texManager->loadTexture(filename, _minification, _magnification);
+                if (!texture)
                     continue;
+                it = _textures.try_emplace(filename).first;
+                it->second.tex = std::move(texture);
             }
-            else
-                continue;
-
-            t.bRequired = true;
-            t.tL = tL;
-            t.bR = bR;
-
-            t.vertices[0] = tL.x();
-            t.vertices[1] = bR.y();
-
-            t.vertices[3] = bR.x();
-            t.vertices[4] = bR.y();
-
-            t.vertices[6] = bR.x();
-            t.vertices[7] = tL.y();
-
-            t.vertices[9] = tL.x();
-            t.vertices[10] = tL.y();
-
-            t.updateBuffer();
-
-            _textures[filename] = t;
+            it->second.bRequired = it->second.updateBuffer(rect);
         }
     }
 }

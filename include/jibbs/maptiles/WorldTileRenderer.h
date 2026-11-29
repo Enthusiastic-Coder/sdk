@@ -7,6 +7,7 @@
 
 #include <QColor>
 #include <QPoint>
+#include <QRectF>
 #include <QObject>
 #include <QTimer>
 #include <QOpenGLFunctions>
@@ -23,24 +24,11 @@ class WorldTileRenderer : public QObject, private QOpenGLFunctions
 public:
     struct Tile
     {
-        Tile() {
-            _vertexBuffer.create();
-            _vertexBuffer.setUsagePattern(QOpenGLBuffer::StaticDraw);
-            _vertexBuffer.bind();
-            _vertexBuffer.allocate(vertices, sizeof(vertices));
-            _vertexBuffer.release();
-        }
         bool bRequired=false;
         std::shared_ptr<QOpenGLTexture> tex;
-        QPointF tL;
-        QPointF bR;
-        float vertices[12] = {};
+        QRectF screenRect;
 
-        void updateBuffer() {
-            _vertexBuffer.bind();
-            _vertexBuffer.write(0, vertices, sizeof(vertices));
-            _vertexBuffer.release();
-        }
+        bool updateBuffer(const QRectF& rect);
 
         QOpenGLBuffer _vertexBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     };
