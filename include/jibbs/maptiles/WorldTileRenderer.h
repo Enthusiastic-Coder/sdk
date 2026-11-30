@@ -14,6 +14,7 @@
 #include <QOpenGLBuffer>
 
 #include <unordered_map>
+#include <array>
 #include <memory>
 
 class RadarView;
@@ -26,9 +27,9 @@ public:
     {
         bool bRequired=false;
         std::shared_ptr<QOpenGLTexture> tex;
-        QRectF screenRect;
+        std::array<QPointF, 4> screenCorners;
 
-        bool updateBuffer(const QRectF& rect);
+        bool updateBuffer(const std::array<QPointF, 4>& corners);
 
         QOpenGLBuffer _vertexBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     };

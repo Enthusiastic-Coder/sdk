@@ -91,10 +91,10 @@ void WorldTileRenderer::setEnabled(bool enabled)
     _enabled = enabled;
 }
 
-bool WorldTileRenderer::Tile::updateBuffer(const QRectF& rect)
+bool WorldTileRenderer::Tile::updateBuffer(const std::array<QPointF, 4>& corners)
 {
     const bool allocate = !_vertexBuffer.isCreated();
-    if (!allocate && screenRect == rect)
+    if (!allocate && screenCorners == corners)
         return true;
     if (allocate && !_vertexBuffer.create())
         return false;
@@ -104,13 +104,12 @@ bool WorldTileRenderer::Tile::updateBuffer(const QRectF& rect)
         return false;
     }
 
-    const float left = rect.left();
-    const float right = rect.right();
-    const float top = rect.top();
-    const float bottom = rect.bottom();
-    const float vertices[] = {
-        left, bottom, 0, right, bottom, 0, right, top, 0, left, top, 0
-    };
+    float vertices[12] = {};
+    for (std::size_t i = 0; i < corners.size(); ++i)
+    {
+        vertices[i * 3] = corners[i].x();
+        vertices[i * 3 + 1] = corners[i].y();
+    }
     if (allocate)
     {
         _vertexBuffer.setUsagePattern(QOpenGLBuffer::DynamicDraw);
@@ -119,7 +118,7 @@ bool WorldTileRenderer::Tile::updateBuffer(const QRectF& rect)
     else
         _vertexBuffer.write(0, vertices, sizeof(vertices));
     _vertexBuffer.release();
-    screenRect = rect;
+    screenCorners = corners;
     return true;
 }
 
@@ -137,9 +136,18 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
         // The bundled SRTM tiles cover latitudes -54 through 59.
         for (int y = std::max(lat - tileHeight, -54); y < std::min(lat + tileHeight, 60); ++y)
         {
-            const QRectF rect(_toScreenCallBack(GPSLocation(y + 1, x)),
-                              _toScreenCallBack(GPSLocation(y, x + 1)));
-            if (!rect.intersects(viewport))
+            const std::array<QPointF, 4> corners = {
+                _toScreenCallBack(GPSLocation(y, x)),
+                _toScreenCallBack(GPSLocation(y, x + 1)),
+                _toScreenCallBack(GPSLocation(y + 1, x + 1)),
+                _toScreenCallBack(GPSLocation(y + 1, x))
+            };
+            const auto [left, right] = std::minmax_element(corners.begin(), corners.end(),
+                [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); });
+            const auto [top, bottom] = std::minmax_element(corners.begin(), corners.end(),
+                [](const QPointF& a, const QPointF& b) { return a.y() < b.y(); });
+            const QRectF bounds(QPointF(left->x(), top->y()), QPointF(right->x(), bottom->y()));
+            if (!bounds.intersects(viewport))
                 continue;
 
             const QString filename = QStringLiteral(":/dim600/%1%2/%1%2%3%4.png")
@@ -156,7 +164,7 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
                 it = _textures.try_emplace(filename).first;
                 it->second.tex = std::move(texture);
             }
-            it->second.bRequired = it->second.updateBuffer(rect);
+            it->second.bRequired = it->second.updateBuffer(corners);
         }
     }
 }
