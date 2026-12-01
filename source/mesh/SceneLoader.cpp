@@ -15,6 +15,7 @@
 #include <QMutexLocker>
 
 #include <stdlib.h>
+#include <limits>
 
 
 namespace {
@@ -40,14 +41,16 @@ size_t   custom_FileSizeProc  (C_STRUCT aiFile* io)
 
 C_ENUM aiReturn custom_Seek(C_STRUCT aiFile* io, size_t offset, C_ENUM aiOrigin origin)
 {
-    myAiFile* myIO = (myAiFile*)io;
+    auto& file = static_cast<myAiFile*>(io)->qFile;
+    if (!file.isOpen() && !file.open(QIODevice::ReadOnly))
+        return aiReturn_FAILURE;
 
-//    if( origin == aiOrigin::)
-    if(!myIO->qFile.isOpen())
-        if( !myIO->qFile.open(QIODevice::ReadOnly))
-            return aiReturn_FAILURE;
-
-    return myIO->qFile.seek(offset) ? aiReturn_SUCCESS: aiReturn_FAILURE;
+    qint64 position = static_cast<qint64>(offset);
+    if (origin == aiOrigin_CUR)
+        position += file.pos();
+    else if (origin == aiOrigin_END)
+        position += file.size();
+    return file.seek(position) ? aiReturn_SUCCESS : aiReturn_FAILURE;
 }
 
 size_t custom_TellProc(C_STRUCT aiFile* io)
@@ -58,17 +61,20 @@ size_t custom_TellProc(C_STRUCT aiFile* io)
 
 size_t custom_Read  (C_STRUCT aiFile* io,   char* buffer, size_t pSize, size_t pCount)
 {
-    myAiFile* myIO = (myAiFile*)io;
+    if (pSize == 0 || pCount > static_cast<size_t>((std::numeric_limits<qint64>::max)()) / pSize)
+        return 0;
 
-    size_t readBytes = 0;
-    int bytesRead = 0;
-
-    do {
-        bytesRead = myIO->qFile.read(buffer+readBytes, pSize*pCount-readBytes);
-        readBytes += bytesRead;
-    } while( bytesRead > 0 );
-
-    return readBytes;
+    auto& file = static_cast<myAiFile*>(io)->qFile;
+    const qint64 requested = static_cast<qint64>(pSize * pCount);
+    qint64 total = 0;
+    while (total < requested)
+    {
+        const qint64 read = file.read(buffer + total, requested - total);
+        if (read <= 0)
+            break;
+        total += read;
+    }
+    return static_cast<size_t>(total) / pSize;
 }
 
 
