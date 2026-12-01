@@ -469,16 +469,16 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
 
     // Only the finest useful layer is requested over the base. Debug view still shows every enabled layer.
     const bool showAll = _tileMapShowZoom || _tileFocalPixels <= 0.0f;
-    const auto addDetail = [&](int zoom, QColor color, int offset) {
+    const auto addDetail = [&](int zoom, QColor color, int offset, int tileRadius) {
         if (!isZoomVisible(zoom))
             return;
         const double threshold = zoom == _lastDetailZoom ? 96.0 : minTileScreenPixels;
         if (showAll || (tileLayers.empty() && _cam._pitch > 0.0f && worldPixels / (1 << zoom) >= threshold))
-            tileLayers[zoom] = {color, 1, 1, offset};
+            tileLayers[zoom] = {color, tileRadius, tileRadius, offset};
     };
-    addDetail(14, Qt::darkYellow, 0);
-    addDetail(13, Qt::darkGreen, -5);
-    addDetail(12, Qt::darkCyan, -10);
+    addDetail(14, Qt::darkYellow, 0, 2);
+    addDetail(13, Qt::darkGreen, -5, 2);
+    addDetail(12, Qt::darkCyan, -10, 1);
     _lastDetailZoom = !showAll && !tileLayers.empty() ? tileLayers.begin()->first : 0;
     tileLayers[10] = {Qt::darkBlue, 3, 3, -15};
 
