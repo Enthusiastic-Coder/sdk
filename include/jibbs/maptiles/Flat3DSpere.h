@@ -105,6 +105,7 @@ private:
     {
         Tile();
         bool bRequired=true;
+        int zoom = 0;
         int downloadPriority = 0;
         std::shared_ptr<QOpenGLTexture> tex;
         void addGPSPoint(const GPSLocation& origin, const GPSLocation& gps, float offsetY=0);

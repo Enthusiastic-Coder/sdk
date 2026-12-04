@@ -603,6 +603,7 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
                 if( it == _tiles.end())
                 {
                     Tile t;
+                    t.zoom = zoom;
                     t.downloadPriority = priority;
 
                     addPts(t, tL, tR, bL, bR, tileLayer.second.offsetHeight);
@@ -822,22 +823,27 @@ void Flat3DSphere::renderMap(float fHeight)
     _defaultTextureBuffer.bind();
     _renderer->bindVertex(Renderer::TexCoord, 2);
 
-    for(auto&item:_tiles)
+    std::vector<Tile*> visibleTiles;
+    visibleTiles.reserve(_tiles.size());
+    for (auto& item : _tiles)
     {
         Tile& t = item.second;
+        if (t.bRequired && t.tex)
+            visibleTiles.push_back(&t);
+    }
 
-        if( !t.bRequired)
-            continue;
-
-        if( t.tex == nullptr)
-            continue;
-
-        t.bindVertex();
+    // The caller can stencil the first valid tile at each pixel. Draw detail before fallback.
+    std::sort(visibleTiles.begin(), visibleTiles.end(), [](const Tile* a, const Tile* b) {
+        return a->zoom > b->zoom;
+    });
+    for (auto* tile : visibleTiles)
+    {
+        tile->bindVertex();
         _renderer->bindVertex(Renderer::Vertex, 3);
 
-        _renderer->bindTexture(t.tex->textureId());
+        _renderer->bindTexture(tile->tex->textureId());
 
-        _renderer->drawArrays(GL_TRIANGLES, t.getVertices().vertexSize());
+        _renderer->drawArrays(GL_TRIANGLES, tile->getVertices().vertexSize());
     }
 
     _renderer->unBindBuffers();
