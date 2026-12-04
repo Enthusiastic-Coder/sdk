@@ -633,10 +633,6 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
 
 void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
 {
-#ifdef Q_OS_WIN
-    qDebug() << Q_FUNC_INFO;
-#endif
-
     releaseAllTextures();
 
     const int tileCount = g._height > 6000 ? 3 : (g._height > 3000 ? 2 : 1);
