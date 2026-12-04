@@ -114,63 +114,52 @@ void meshLoader::realiseOpenglTextures()
         if( !_texManager )
             continue;
 
-        const QString texFilename = meshes[i]->texFilename();
+        QString texFilename = QDir::fromNativeSeparators(meshes[i]->texFilename());
+        // OBJ exports sometimes prefix a model-relative texture with a slash.
+        while (texFilename.startsWith(QLatin1Char('/')))
+            texFilename.remove(0, 1);
 
-        if( texFilename.isEmpty())
+        if (texFilename.isEmpty())
             continue;
-
-        QString actualTexFilename;
-
-        if( _skin.length())
-        {
-            QString filename = QString("%1/%2/%3").arg(_baseFolder, _skin, texFilename);
-
-            if( QFile::exists(filename))
-                actualTexFilename = filename;
-        }
-
-        if( actualTexFilename.isEmpty())
-        {
-            QString filename = QString("%1/%2").arg(_baseFolder, texFilename);
-
-            if( QFile::exists(filename))
-                actualTexFilename = filename;
-        }
-
-        if( actualTexFilename.isEmpty())
-        {
-            QString filename = QString("%1/%2").arg(_globalFolder, texFilename);
-
-            if( QFile::exists(filename))
-                actualTexFilename = filename;
-        }
-
-        if( actualTexFilename.isEmpty())
-        {
-#ifdef Q_OS_WIN
-            qDebug() << "ERROR Failed to load folder : " << _skin << "->" << texFilename;
-#endif
-            continue;
-        }
-
-        std::shared_ptr<QOpenGLTexture> tex;
 
         auto it = _texturesUsed.find(texFilename);
+        if (it == _texturesUsed.end())
+        {
+            QString alternate;
+            if (texFilename.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+                alternate = texFilename.chopped(4) + QStringLiteral(".bmp");
+            else if (texFilename.endsWith(QLatin1String(".bmp"), Qt::CaseInsensitive))
+                alternate = texFilename.chopped(4) + QStringLiteral(".png");
 
-        if(it != _texturesUsed.end())
-        {
-            tex = it->second;
-        }
-        else
-        {
-            tex = _texManager->loadTexture(actualTexFilename, _minFilter, _maxFilter);
-            _texturesUsed[texFilename] = tex;
+            const auto loadFrom = [&](const QString& folder, const QString& name) {
+                return _texManager->loadTexture(folder + QLatin1Char('/') + name, _minFilter, _maxFilter);
+            };
+            const auto loadMaterialFrom = [&](const QString& folder) {
+                auto texture = loadFrom(folder, texFilename);
+                if (!texture && !alternate.isEmpty())
+                    texture = loadFrom(folder, alternate);
+                return texture;
+            };
+
+            auto texture = _skin.isEmpty() ? nullptr : loadMaterialFrom(_baseFolder + QLatin1Char('/') + _skin);
+            if (!texture)
+                texture = loadMaterialFrom(_baseFolder);
+            if (!texture)
+                texture = loadMaterialFrom(_globalFolder);
+            if (!texture)
+            {
+#ifdef Q_OS_WIN
+                qDebug() << "Missing model texture:" << _filename << _skin << texFilename;
+#endif
+                texture = loadFrom(_globalFolder, QStringLiteral("white.bmp"));
+                if (!texture)
+                    texture = loadFrom(_globalFolder, QStringLiteral("white.png"));
+            }
+            it = _texturesUsed.emplace(texFilename, std::move(texture)).first;
         }
 
-        if( tex )
-        {
-            _meshes[i].setTex(tex->textureId());
-        }
+        // An unresolved material must never sample the preceding mesh's texture.
+        _meshes[i].setTex(it->second ? it->second->textureId() : 0);
     }
 }
 
