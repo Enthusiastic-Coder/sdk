@@ -119,11 +119,12 @@ Flat3DSphere::Flat3DSphere()
     updateTexture();
 }
 
-void Flat3DSphere::render(const GPSLocation& g, bool dayLight, float tileFocalPixels)
+void Flat3DSphere::render(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView)
 {
-    if (_tileMapActive && _tileFocalPixels != tileFocalPixels)
+    if (_tileMapActive && (_tileFocalPixels != tileFocalPixels || _cockpitView != cockpitView))
     {
         _tileFocalPixels = tileFocalPixels;
+        _cockpitView = cockpitView;
         _bDirty = true;
     }
 
@@ -247,6 +248,7 @@ void Flat3DSphere::consumeUnrealisedTextures()
             {
                 it->second.tex = std::make_shared<QOpenGLTexture>(tr.getImage(), _tileMapActive
                     ? QOpenGLTexture::DontGenerateMipMaps : QOpenGLTexture::GenerateMipMaps);
+                it->second.hasImagery = true;
                 ++texturesUploaded;
             }
         }
@@ -448,38 +450,44 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
         return g + Vector3F(ray.x * distance, 0.0f, ray.z * distance);
     };
     const auto centerGround = groundAt(0.0f);
-    GPSLocation focusGround = groundAt(-0.55f).value_or(g);
+    const auto nearGround = groundAt(-0.55f);
+    GPSLocation focusGround = nearGround.value_or(g);
 
     struct TileData {
         QColor bgColor;
         int tileCountX;
         int tileCountY;
         int offsetHeight;
+        bool cachedOnly = false;
     };
 
     std::map<int, TileData> tileLayers;
 
 
-    const float distance = std::max(1.0f, std::hypot(altitude, radius));
-    const double detailLatitude = std::clamp(gps._lat, -85.0511, 85.0511);
+    const float detailRadius = nearGround ? g.distanceTo(*nearGround) : radius;
+    const float distance = std::max(1.0f, std::hypot(altitude, detailRadius));
+    const double detailLatitude = std::clamp(focusGround._lat, -85.0511, 85.0511);
     constexpr double earthCircumferenceMeters = 40075016.69;
-    constexpr double minTileScreenPixels = 112.0;
     const double worldPixels = earthCircumferenceMeters * std::cos(DegreesToRadians(detailLatitude))
         * _tileFocalPixels / distance;
 
-    // Only the finest useful layer is requested over the base. Debug view still shows every enabled layer.
+    // Keep locally cached imagery visible while a new detail layer loads.
     const bool showAll = _tileMapShowZoom || _tileFocalPixels <= 0.0f;
+    int detailZoom = 0;
     const auto addDetail = [&](int zoom, QColor color, int offset, int tileRadius) {
         if (!isZoomVisible(zoom))
             return;
-        const double threshold = zoom == _lastDetailZoom ? 96.0 : minTileScreenPixels;
-        if (showAll || (tileLayers.empty() && _cam._pitch > 0.0f && worldPixels / (1 << zoom) >= threshold))
-            tileLayers[zoom] = {color, tileRadius, tileRadius, offset};
+        const bool retaining = zoom == _lastDetailZoom;
+        const double threshold = _cockpitView ? (retaining ? 52.0 : 72.0) : (retaining ? 80.0 : 112.0);
+        const bool request = showAll || (detailZoom == 0 && worldPixels / (1 << zoom) >= threshold);
+        if (request && !showAll)
+            detailZoom = zoom;
+        tileLayers[zoom] = {color, tileRadius, tileRadius, offset, !request};
     };
     addDetail(14, Qt::darkYellow, 0, 2);
     addDetail(13, Qt::darkGreen, -5, 2);
     addDetail(12, Qt::darkCyan, -10, 1);
-    _lastDetailZoom = !showAll && !tileLayers.empty() ? tileLayers.begin()->first : 0;
+    _lastDetailZoom = detailZoom;
     tileLayers[10] = {Qt::darkBlue, 3, 3, -15};
 
 
@@ -552,6 +560,13 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
                 focusGround = *centerGround;
         }
         const auto focusTile = mapGPSToTile(focusGround._lat, focusGround._lng, zoom);
+        if (!bFirst && !showAll)
+        {
+            // Shift one tile towards the visible ground while keeping detail beside the aircraft.
+            centralTile = mapGPSToTile(g._lat, g._lng, zoom);
+            centralTile.x += std::clamp(focusTile.x - centralTile.x, -1, 1);
+            centralTile.y += std::clamp(focusTile.y - centralTile.y, -1, 1);
+        }
         const int focusX = std::clamp(focusTile.x - centralTile.x,
                                      -tileLayer.second.tileCountX, tileLayer.second.tileCountX);
         const int focusY = std::clamp(focusTile.y - centralTile.y,
@@ -600,6 +615,9 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
 
                 auto it = _tiles.find(tileId);
 
+                if (tileLayer.second.cachedOnly && (it == _tiles.end() || !it->second.hasImagery))
+                    continue;
+
                 if( it == _tiles.end())
                 {
                     Tile t;
@@ -620,7 +638,8 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
                     t.bRequired = true;
                     t.downloadPriority = priority;
 
-                    retryTile(zoom, tileX, tileY);
+                    if (!tileLayer.second.cachedOnly)
+                        retryTile(zoom, tileX, tileY);
 
                     editPts(t, tL, tR, bL, bR, tileLayer.second.offsetHeight);
                 }

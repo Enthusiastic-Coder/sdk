@@ -31,7 +31,7 @@ public:
 
     void init();
 
-    void render(const GPSLocation &g, bool dayLight, float tileFocalPixels = 0.0f);
+    void render(const GPSLocation &g, bool dayLight, float tileFocalPixels = 0.0f, bool cockpitView = false);
 
     void setDirty();
     void setCamera(EulerF cam);
@@ -96,6 +96,7 @@ private:
     EulerF _cam;
     EulerF _lastTileCamera;
     float _tileFocalPixels = 0.0f;
+    bool _cockpitView = false;
     int _lastDetailZoom = 0;
 
     QString _strBuildDateTime;
@@ -105,6 +106,7 @@ private:
     {
         Tile();
         bool bRequired=true;
+        bool hasImagery = false;
         int zoom = 0;
         int downloadPriority = 0;
         std::shared_ptr<QOpenGLTexture> tex;
