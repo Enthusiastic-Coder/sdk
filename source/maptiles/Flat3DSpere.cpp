@@ -795,6 +795,7 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
 
         _renderer->progId().sendUniform("Color", _mod.r, _mod.g, _mod.b, _mod.a);
         _renderer->progId().sendUniform("texture0", 0);
+        _renderer->progId().sendUniform("basicTerrain", 1);
 
         _renderer->bindTexture( dayLight? _texID->textureId() : _texNightID->textureId());
 
@@ -834,6 +835,7 @@ void Flat3DSphere::renderMap(float fHeight)
     pipeline.bindMatrices(_renderer->progId());
     _renderer->progId().sendUniform("Color", _mod.r, _mod.g, _mod.b, _mod.a);
     _renderer->progId().sendUniform("texture0", 0);
+    _renderer->progId().sendUniform("basicTerrain", 0);
 
     _defaultTextureBuffer.bind();
     _renderer->bindVertex(Renderer::TexCoord, 2);
