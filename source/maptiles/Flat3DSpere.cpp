@@ -113,8 +113,8 @@ Flat3DSphere::Flat3DSphere()
         qDebug() << QString::fromStdString(_texshader.getError());
     }
 
-    _texID.reset(new QOpenGLTexture(QImage(ResourcePath("images/earthmap.jpg")).mirrored()));
-    _texNightID.reset(new QOpenGLTexture(QImage(ResourcePath("images/earthmap_night.jpg")).mirrored()));
+    _texID.reset(new QOpenGLTexture(QImage(ResourcePath("images/earthmap.jpg")).flipped(Qt::Vertical)));
+    _texNightID.reset(new QOpenGLTexture(QImage(ResourcePath("images/earthmap_night.jpg")).flipped(Qt::Vertical)));
 
     updateTexture();
 }
