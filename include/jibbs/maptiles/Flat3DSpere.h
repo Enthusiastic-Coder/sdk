@@ -20,6 +20,7 @@
 #include <QPointer>
 
 #include <memory>
+#include <array>
 #include <deque>
 #include <unordered_map>
 
@@ -37,6 +38,7 @@ public:
     void setCamera(EulerF cam);
     void setTextureMinMag(QOpenGLTexture::Filter minification, QOpenGLTexture::Filter magnification);
     void setMod(float r, float g, float b, float a);
+    void setUrbanCentres(const std::array<Vector4F, 3>& centres) { _urbanCentres = centres; }
 
     bool getTileActive() const;
     bool getTileShowRunway() const;
@@ -93,6 +95,9 @@ private:
     QOpenGLTexture::Filter _minification = QOpenGLTexture::LinearMipMapNearest;
     QOpenGLTexture::Filter _magnification = QOpenGLTexture::Linear;
     color3 _mod;
+    std::array<Vector4F, 3> _urbanCentres{
+        Vector4F(0, 0, 0, 0), Vector4F(0, 0, 0, 0), Vector4F(0, 0, 0, 0)
+    };
     EulerF _cam;
     EulerF _lastTileCamera;
     float _tileFocalPixels = 0.0f;

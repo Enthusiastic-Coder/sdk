@@ -752,6 +752,9 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
     _renderer->progId().sendUniform("Color", _mod.r, _mod.g, _mod.b, _mod.a);
     _renderer->progId().sendUniform("texture0", 0);
     _renderer->progId().sendUniform("texture2", 1);
+    _renderer->progId().sendUniform("urbanCentre0", _urbanCentres[0]);
+    _renderer->progId().sendUniform("urbanCentre1", _urbanCentres[1]);
+    _renderer->progId().sendUniform("urbanCentre2", _urbanCentres[2]);
 
     _renderer->bindTexture( dayLight? _texID->textureId() : _texNightID->textureId());
 
@@ -796,6 +799,9 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
         _renderer->progId().sendUniform("Color", _mod.r, _mod.g, _mod.b, _mod.a);
         _renderer->progId().sendUniform("texture0", 0);
         _renderer->progId().sendUniform("basicTerrain", 1);
+        _renderer->progId().sendUniform("urbanCentre0", _urbanCentres[0]);
+        _renderer->progId().sendUniform("urbanCentre1", _urbanCentres[1]);
+        _renderer->progId().sendUniform("urbanCentre2", _urbanCentres[2]);
 
         _renderer->bindTexture( dayLight? _texID->textureId() : _texNightID->textureId());
 
