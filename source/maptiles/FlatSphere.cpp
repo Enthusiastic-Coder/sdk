@@ -15,7 +15,7 @@ void FlatSphere::init()
         qDebug() << QString::fromStdString(_shader.getError());
     }
 
-    _texID.reset( new QOpenGLTexture(QImage(ResourcePath("images/earthmap.jpg")).mirrored()));
+    _texID.reset( new QOpenGLTexture(QImage(ResourcePath("images/earthmap.jpg")).flipped(Qt::Vertical)));
     updateTexture();
 
     _vertexBuffer.create();
