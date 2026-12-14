@@ -173,6 +173,8 @@ void sceneLoader::load(const QString &filename)
         recursiveProcess(scene->mRootNode, scene, minV, maxV);
         _BoundingBox.setLimits(minV, maxV);
         _CG = (maxV.y - minV.y) * 0.3f + minV.y;
+        _clearanceGeometry.build(std::move(_clearanceVertices));
+        _extendedGearGeometry.build(std::move(_gearVertices));
         aiReleaseImport(scene);
 
         QMutexLocker lock2(&_isLoadedMutex);
@@ -303,7 +305,15 @@ BoundingBox sceneLoader::processMesh(aiString name, aiMesh* m,const aiScene* sce
         break;
     }
 
-    _meshes.push_back(std::make_shared<SubScene>(name.C_Str(), data, indices, textureFilename));
+    auto subscene = std::make_shared<SubScene>(name.C_Str(), data, indices, textureFilename);
+    // Keep deployed wheels separate from the rigid airframe and omit light sprites.
+    if (_filename.startsWith(QStringLiteral(":/adsbmodels/")) && !subscene->isStrobe()
+        && subscene->name() != "WHEEL_a_75hdlites")
+    {
+        auto& vertices = subscene->isWheel() ? _gearVertices : _clearanceVertices;
+        vertices.insert(vertices.end(), vecData.begin(), vecData.end());
+    }
+    _meshes.push_back(std::move(subscene));
 
     return MeshHelper::calcBoundingBox( &*vecData.begin(), vecData.size());
 }

@@ -50,6 +50,8 @@ public:
     bool InFrustum(const Frustum& f) const;
     float getCG() const;
     const BoundingBox& getBoundingBox() const;
+    const AircraftClearanceGeometry& clearanceGeometry() const { return _scene->clearanceGeometry(); }
+    const AircraftClearanceGeometry& extendedGearGeometry() const { return _scene->extendedGearGeometry(); }
 
 private slots:
     void prepareSkin();

@@ -4,6 +4,7 @@
 #include <jibbs/boundary/BoundingBox.h>
 #include <jibbs/opengl/OpenGLShaderProgram.h>
 #include <jibbs/mesh/SubScene.h>
+#include <jibbs/mesh/AircraftClearanceGeometry.h>
 
 #include <vector>
 #include <functional>
@@ -35,6 +36,8 @@ public:
     bool InFrustum(const Frustum& f) const;
     float getCG() const;
     const BoundingBox& getBoundingBox() const;
+    const AircraftClearanceGeometry& clearanceGeometry() const { return _clearanceGeometry; }
+    const AircraftClearanceGeometry& extendedGearGeometry() const { return _extendedGearGeometry; }
 
 signals:
     void onLoaded();
@@ -51,6 +54,10 @@ private:
     void recursiveProcess(aiNode* node, const aiScene* _scene, Vector3F &minV, Vector3F &maxV);
     BoundingBox processMesh(aiString name, aiMesh* mesh, const aiScene* _scene);
     BoundingBox _BoundingBox;
+    AircraftClearanceGeometry _clearanceGeometry;
+    std::vector<Vector3F> _clearanceVertices;
+    AircraftClearanceGeometry _extendedGearGeometry;
+    std::vector<Vector3F> _gearVertices;
     float _CG = 0.0f;
 
     QMutex _isLoadedMutex;
