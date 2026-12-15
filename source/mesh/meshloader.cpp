@@ -41,10 +41,11 @@ void meshLoader::setExtractorHooks(std::function<void ()> extractLambda, std::fu
     _unextractor = unextractorLambda;
 }
 
-void meshLoader::load(const QString &filename, const QString &skin)
+void meshLoader::load(const QString& filename, const QString& skin, const QString& defaultSkin)
 {
     _filename= filename;
-    _skin = skin;
+    _skin = skin.isEmpty() ? defaultSkin : skin;
+    _fallbackSkin = _skin == defaultSkin ? QString{} : defaultSkin;
 
     int idx = filename.lastIndexOf("/");
 
@@ -142,6 +143,8 @@ void meshLoader::realiseOpenglTextures()
             };
 
             auto texture = _skin.isEmpty() ? nullptr : loadMaterialFrom(_baseFolder + QLatin1Char('/') + _skin);
+            if (!texture && !_fallbackSkin.isEmpty())
+                texture = loadMaterialFrom(_baseFolder + QLatin1Char('/') + _fallbackSkin);
             if (!texture)
                 texture = loadMaterialFrom(_baseFolder);
             if (!texture)

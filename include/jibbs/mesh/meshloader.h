@@ -42,7 +42,7 @@ public:
 
     void setMinMaxFilters(QOpenGLTexture::Filter minFilter, QOpenGLTexture::Filter maxFilter);
     void setExtractorHooks(std::function<void()> extractLambda, std::function<void()> unextractorLambda);
-    void load(const QString &filename, const QString& skin="");
+    void load(const QString& filename, const QString& skin = {}, const QString& defaultSkin = {});
     void draw(OpenGLShaderProgram& programId) const;
     const std::vector<subMesh> &getMeshes() const;
     void addPivot(const QString& name, std::function<void(OpenGLMatrixStack &, pivotData&)> handler);
@@ -68,6 +68,7 @@ private:
     QString _baseFolder;
     QString _filename;
     QString _skin;
+    QString _fallbackSkin;
 
     float _CG = 0.0f;
     BoundingBox _BoundingBox;
