@@ -135,7 +135,7 @@ void OpenGLFontTexture::setFont(const QFont& font)
         info.w = charMetrics.first;
         info.h = charMetrics.second;
     }
-    _fontTexture.reset(new QOpenGLTexture(img.mirrored()));
+    _fontTexture.reset(new QOpenGLTexture(img.flipped(Qt::Vertical)));
     _fontTexture->setMinMagFilters(QOpenGLTexture::LinearMipMapNearest, QOpenGLTexture::Linear);
 }
 
