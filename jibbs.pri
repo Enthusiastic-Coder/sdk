@@ -54,6 +54,8 @@ CONFIG(release, debug|release) {
 }
 
 SOURCES += \
+    $$PWD/source/instruments/AnalogueHorizon.cpp \
+    $$PWD/source/instruments/AnalogueFlightDial.cpp \
     $$PWD/source/action/Action.cpp \
     $$PWD/source/action/ActionGroup.cpp \
     $$PWD/source/action/Menu.cpp \
@@ -89,6 +91,8 @@ SOURCES += \
     $$PWD/source/android/assetpack.cpp
 
 HEADERS += \
+    $$PWD/include/jibbs/instruments/AnalogueHorizon.h \
+    $$PWD/include/jibbs/instruments/AnalogueFlightDial.h \
     $$PWD/include/jibbs/action/Action.h \
     $$PWD/include/jibbs/action/ActionGroup.h \
     $$PWD/include/jibbs/action/ActionValue.h \
