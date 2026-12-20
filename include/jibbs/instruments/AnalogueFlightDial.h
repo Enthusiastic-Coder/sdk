@@ -1,5 +1,7 @@
 #pragma once
 
+#include <jibbs/instruments/AnalogueAppearance.h>
+
 #include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
@@ -35,6 +37,7 @@ public:
     void setVerticalSpeedRange(double feetPerMinute);
     void setGroundSpeedMode(bool groundSpeed);
     void setTrackRateMode(bool trackRate);
+    void setStyle(AnalogueStyle style);
     const QImage& image(std::optional<double> value, QSizeF displaySize, bool night,
                         int resolution = 256, int maximumRefreshHz = 15);
 
@@ -56,5 +59,6 @@ private:
     bool _faceDirty = true;
     bool _groundSpeed = false;
     bool _trackRate = false;
+    AnalogueStyle _style = AnalogueStyle::Classic;
 };
 }

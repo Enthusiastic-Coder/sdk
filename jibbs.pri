@@ -91,6 +91,7 @@ SOURCES += \
     $$PWD/source/android/assetpack.cpp
 
 HEADERS += \
+    $$PWD/include/jibbs/instruments/AnalogueAppearance.h \
     $$PWD/include/jibbs/instruments/AnalogueHorizon.h \
     $$PWD/include/jibbs/instruments/AnalogueFlightDial.h \
     $$PWD/include/jibbs/action/Action.h \

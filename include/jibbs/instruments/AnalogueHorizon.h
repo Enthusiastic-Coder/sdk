@@ -1,5 +1,7 @@
 #pragma once
 
+#include <jibbs/instruments/AnalogueAppearance.h>
+
 #include <QElapsedTimer>
 #include <QImage>
 #include <QSizeF>
@@ -21,6 +23,7 @@ public:
 
     // Positive pitch is nose-up. The bank convention matches the cockpit PFD.
     const QImage& image(double pitchDegrees, double bankDegrees, const Appearance& appearance);
+    void setStyle(AnalogueStyle style);
 
 private:
     void paintFace(Lighting lighting);
@@ -35,5 +38,7 @@ private:
     double _pitch = 0;
     double _bank = 0;
     bool _available = false;
+    AnalogueStyle _style = AnalogueStyle::Classic;
+    bool _styleDirty = false;
 };
 }

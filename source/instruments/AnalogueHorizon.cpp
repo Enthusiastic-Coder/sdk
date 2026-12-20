@@ -24,11 +24,6 @@ double pitchOffset(double degrees)
     return 2.8 * degrees;
 }
 
-QColor markings(AnalogueHorizon::Lighting lighting)
-{
-    return lighting == AnalogueHorizon::Lighting::Night ? QColor("#d0d2cf") : QColor("#f5f5ee");
-}
-
 void preparePainter(QPainter& painter, int width)
 {
     painter.setRenderHint(QPainter::Antialiasing);
@@ -37,6 +32,15 @@ void preparePainter(QPainter& painter, int width)
     painter.scale(scale, scale);
     painter.translate(center);
 }
+}
+
+void AnalogueHorizon::setStyle(AnalogueStyle style)
+{
+    if (_style != style)
+    {
+        _style = style;
+        _styleDirty = true;
+    }
 }
 
 const QImage& AnalogueHorizon::image(double pitchDegrees, double bankDegrees, const Appearance& appearance)
@@ -60,9 +64,10 @@ const QImage& AnalogueHorizon::image(double pitchDegrees, double bankDegrees, co
         ? std::round(std::clamp(pitchDegrees, -90.0, 90.0) * 10) / 10 : 0.0;
     const double bank = available
         ? std::round(std::remainder(bankDegrees, 360.0) * 10) / 10 : 0.0;
-    if (resolutionChanged || lightingChanged)
+    const bool faceChanged = resolutionChanged || lightingChanged || _styleDirty;
+    if (faceChanged)
         paintFace(appearance.lighting);
-    if (resolutionChanged || lightingChanged || displaySizeChanged
+    if (faceChanged || displaySizeChanged
         || !_refreshClock.isValid()
         || ((available != _available || pitch != _pitch || bank != _bank)
             && _refreshClock.nsecsElapsed() >= (1'000'000'000LL + maximumRefreshHz - 1) / maximumRefreshHz))
@@ -76,6 +81,7 @@ const QImage& AnalogueHorizon::image(double pitchDegrees, double bankDegrees, co
         _bank = bank;
         _lighting = appearance.lighting;
         _displaySize = appearance.displaySize;
+        _styleDirty = false;
         _refreshClock.start();
     }
     return _frame;
@@ -88,7 +94,7 @@ void AnalogueHorizon::paintUnavailable()
     painter.drawImage(0, 0, _face);
     preparePainter(painter, _frame.width());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor("#101216"));
+    painter.setBrush(_style == AnalogueStyle::Classic ? QColor("#101216") : analogueAppearance(_style).dial);
     painter.drawEllipse(QPointF(), apertureRadius, apertureRadius);
     QFont font = painter.font();
     font.setPixelSize(21);
@@ -100,26 +106,25 @@ void AnalogueHorizon::paintUnavailable()
 void AnalogueHorizon::paintFace(Lighting lighting)
 {
     const bool night = lighting == Lighting::Night;
+    const auto& style = analogueAppearance(_style);
+    const bool classic = _style == AnalogueStyle::Classic;
     _face.fill(Qt::transparent);
     QPainter painter(&_face);
     preparePainter(painter, _face.width());
 
     QPainterPath housing;
-    housing.addRoundedRect(QRectF(-124, -124, 248, 248), 25, 25);
+    housing.addRoundedRect(QRectF(-124, -124, 248, 248), style.housingRadius, style.housingRadius);
     QPainterPath aperture;
     aperture.addEllipse(QPointF(), apertureRadius, apertureRadius);
     painter.setPen(Qt::NoPen);
-    painter.fillPath(housing.subtracted(aperture), night ? QColor("#17181b") : QColor("#28292c"));
+    painter.fillPath(housing.subtracted(aperture),
+                      !night ? style.housing : classic ? QColor("#17181b") : style.housing.darker(150));
 
-    QLinearGradient metal(0, -120, 0, 117);
-    metal.setColorAt(0.0, night ? QColor("#555951") : QColor("#8d918f"));
-    metal.setColorAt(0.35, night ? QColor("#363837") : QColor("#505354"));
-    metal.setColorAt(1.0, QColor("#1c1d20"));
     QPainterPath bezel;
-    bezel.addEllipse(QPointF(), 119, 119);
-    painter.fillPath(bezel.subtracted(aperture), metal);
+    bezel.addEllipse(QPointF(), style.bezelRadius, style.bezelRadius);
+    painter.fillPath(bezel.subtracted(aperture), analogueBezelBrush(_style, night));
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(QColor("#111216"), 3));
+    painter.setPen(QPen(QColor("#111216"), style.rimWidth));
     painter.drawEllipse(QPointF(), 101, 101);
 
     for (const QPointF screw : {QPointF(-101, -101), QPointF(101, -101),
@@ -131,16 +136,17 @@ void AnalogueHorizon::paintFace(Lighting lighting)
         painter.drawLine(screw + QPointF(-3, 2), screw + QPointF(3, -2));
     }
 
-    painter.setPen(QPen(markings(lighting), 1.8));
+    painter.setPen(QPen(style.markingColor(night, _style), style.tickWidth));
     for (const int angle : {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60})
     {
         painter.save();
         painter.rotate(angle);
-        painter.drawLine(QPointF(0, -110), QPointF(0, angle % 30 == 0 ? -98 : -103));
+        painter.drawLine(QPointF(0, -std::min<qreal>(110, style.bezelRadius - 1)),
+                         QPointF(0, angle % 30 == 0 ? -98 : -103));
         painter.restore();
     }
 
-    painter.setPen(QPen(night ? QColor("#d9ad55") : QColor("#ffd45e"),
+    painter.setPen(QPen(night ? (classic ? QColor("#d9ad55") : style.reference.darker(120)) : style.reference,
                        3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.drawPolyline(QPolygonF{QPointF(-55, 0), QPointF(-22, 0), QPointF(-22, 8)});
     painter.drawPolyline(QPolygonF{QPointF(55, 0), QPointF(22, 0), QPointF(22, 8)});
@@ -151,6 +157,7 @@ void AnalogueHorizon::paintFace(Lighting lighting)
 void AnalogueHorizon::paintAttitude(double pitch, double bank, Lighting lighting)
 {
     const bool night = lighting == Lighting::Night;
+    const auto& style = analogueAppearance(_style);
     _frame.fill(Qt::transparent);
     QPainter painter(&_frame);
     painter.save();
@@ -162,10 +169,12 @@ void AnalogueHorizon::paintAttitude(double pitch, double bank, Lighting lighting
     painter.translate(0, pitchOffset(pitch));
     painter.fillRect(QRectF(-420, -420, 840, 420), night ? QColor("#205375") : QColor("#327aa1"));
     painter.fillRect(QRectF(-420, 0, 840, 420), night ? QColor("#53382e") : QColor("#895c43"));
-    painter.setPen(QPen(markings(lighting), 1.8));
+    painter.setPen(QPen(style.markingColor(night, _style), style.tickWidth));
     painter.drawLine(QPointF(-420, 0), QPointF(420, 0));
     QFont font = painter.font();
     font.setPixelSize(12);
+    if (style.weight != QFont::Normal)
+        font.setWeight(style.weight);
     painter.setFont(font);
     for (int angle = -90; angle <= 90; angle += 5)
     {
@@ -187,7 +196,7 @@ void AnalogueHorizon::paintAttitude(double pitch, double bank, Lighting lighting
 
     preparePainter(painter, _frame.width());
     painter.rotate(-bank);
-    painter.setBrush(markings(lighting));
+    painter.setBrush(_style == AnalogueStyle::Classic ? style.markingColor(night, _style) : style.reference);
     painter.setPen(Qt::NoPen);
     painter.drawPolygon(QPolygonF{QPointF(0, -96), QPointF(-6, -85), QPointF(6, -85)});
 }

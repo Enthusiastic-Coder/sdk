@@ -28,10 +28,13 @@ void setup(QPainter& painter, int width)
     painter.translate(128, 128);
 }
 
-void text(QPainter& painter, const QRectF& rect, int size, const QString& label)
+void text(QPainter& painter, const QRectF& rect, int size, const QString& label,
+          QFont::Weight weight = QFont::Normal)
 {
     QFont font = painter.font();
     font.setPixelSize(size);
+    if (weight != QFont::Normal)
+        font.setWeight(weight);
     painter.setFont(font);
     painter.drawText(rect, Qt::AlignCenter, label);
 }
@@ -78,6 +81,15 @@ void AnalogueFlightDial::setTrackRateMode(bool trackRate)
     if (_kind == Kind::TurnAndSlip && _trackRate != trackRate)
     {
         _trackRate = trackRate;
+        _faceDirty = true;
+    }
+}
+
+void AnalogueFlightDial::setStyle(AnalogueStyle style)
+{
+    if (_style != style)
+    {
+        _style = style;
         _faceDirty = true;
     }
 }
@@ -140,17 +152,15 @@ void AnalogueFlightDial::paintFace(bool night)
     _face.fill(Qt::transparent);
     QPainter painter(&_face);
     setup(painter, _face.width());
+    const auto& style = analogueAppearance(_style);
+    const bool classic = _style == AnalogueStyle::Classic;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(night ? QColor("#17181b") : QColor("#28292c"));
-    painter.drawRoundedRect(QRectF(-124, -124, 248, 248), 25, 25);
-    QLinearGradient metal(0, -120, 0, 117);
-    metal.setColorAt(0, night ? QColor("#555951") : QColor("#8d918f"));
-    metal.setColorAt(0.35, night ? QColor("#363837") : QColor("#505354"));
-    metal.setColorAt(1, QColor("#1c1d20"));
-    painter.setBrush(metal);
-    painter.drawEllipse(QPointF(), 119, 119);
-    painter.setPen(QPen(QColor("#111216"), 3));
-    painter.setBrush(QColor("#080a0b"));
+    painter.setBrush(!night ? style.housing : classic ? QColor("#17181b") : style.housing.darker(150));
+    painter.drawRoundedRect(QRectF(-124, -124, 248, 248), style.housingRadius, style.housingRadius);
+    painter.setBrush(analogueBezelBrush(_style, night));
+    painter.drawEllipse(QPointF(), style.bezelRadius, style.bezelRadius);
+    painter.setPen(QPen(QColor("#111216"), style.rimWidth));
+    painter.setBrush(style.dial);
     painter.drawEllipse(QPointF(), 101, 101);
     for (const QPointF screw : {QPointF(-101, -101), QPointF(101, -101),
                                 QPointF(-101, 101), QPointF(101, 101)})
@@ -179,13 +189,13 @@ void AnalogueFlightDial::paintFace(bool night)
         }
     }
 
-    painter.setPen(QPen(night ? QColor("#d0d2cf") : QColor("#f5f5ee"), 1.8));
+    painter.setPen(QPen(style.markingColor(night, _style), style.tickWidth));
     const auto mark = [&](double angle, bool major, const QString& label = QString()) {
         painter.drawLine(radial(angle, 91), radial(angle, major ? 79 : 85));
         if (major)
         {
             const QPointF pos = radial(angle, 66);
-            text(painter, QRectF(pos.x() - 18, pos.y() - 10, 36, 20), 18, label);
+            text(painter, QRectF(pos.x() - 18, pos.y() - 10, 36, 20), 18, label, style.weight);
         }
     };
     if (airspeed)
@@ -232,7 +242,8 @@ void AnalogueFlightDial::paintCompassCard(bool night)
     _compassCard.fill(Qt::transparent);
     QPainter painter(&_compassCard);
     setup(painter, _compassCard.width());
-    painter.setPen(QPen(night ? QColor("#d0d2cf") : QColor("#f5f5ee"), 1.7));
+    const auto& style = analogueAppearance(_style);
+    painter.setPen(QPen(style.markingColor(night, _style), style.tickWidth - 0.1));
     for (int angle = 0; angle < 360; angle += 5)
     {
         const bool major = angle % 30 == 0;
@@ -243,7 +254,7 @@ void AnalogueFlightDial::paintCompassCard(bool night)
             painter.rotate(angle);
             const QString label = angle % 90 == 0
                 ? QStringLiteral("NESW").mid(angle / 90, 1) : QString::number(angle / 10);
-            text(painter, QRectF(-15, -74, 30, 20), 16, label);
+            text(painter, QRectF(-15, -74, 30, 20), 16, label, style.weight);
             painter.restore();
         }
     }
@@ -256,7 +267,9 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
     painter.drawImage(0, 0, _face);
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     setup(painter, _frame.width());
-    const QColor ink(night ? "#d0d2cf" : "#f5f5ee");
+    const auto& style = analogueAppearance(_style);
+    const bool classic = _style == AnalogueStyle::Classic;
+    const QColor ink = classic ? style.markingColor(night, _style) : night ? style.needle.darker(117) : style.needle;
     if (_kind == Kind::Heading)
     {
         if (value && !_compassCard.isNull())
@@ -272,7 +285,7 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
             painter.drawLine(-10, 12, 10, 12);
         }
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#ffd45e"));
+        painter.setBrush(style.reference);
         painter.drawPolygon(QPolygonF{QPointF(0, -82), QPointF(-6, -95), QPointF(6, -95)});
         if (value && !_compassCard.isNull())
             return;
@@ -289,9 +302,11 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
         painter.rotate(angle);
         painter.setPen(Qt::NoPen);
         painter.setBrush(color);
-        painter.drawPolygon(QPolygonF{QPointF(0, -length), QPointF(-halfWidth, -length + 12),
-                                      QPointF(-halfWidth, 12), QPointF(halfWidth, 12),
-                                      QPointF(halfWidth, -length + 12)});
+        halfWidth *= style.needleWidth;
+        const QPointF points[] = {{0, -length}, {-halfWidth, -length + style.needleShoulder},
+                                  {-halfWidth, style.needleTail}, {halfWidth, style.needleTail},
+                                  {halfWidth, -length + style.needleShoulder}};
+        painter.drawPolygon(points, 5);
         painter.restore();
     };
     if (_kind == Kind::Airspeed)
@@ -303,7 +318,7 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
         painter.save();
         painter.rotate(tensAngle);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(night ? QColor("#b69b65") : QColor("#e4c079"));
+        painter.setBrush(classic ? (night ? QColor("#b69b65") : QColor("#e4c079")) : style.reference);
         painter.drawPolygon(QPolygonF{QPointF(0, -96), QPointF(-5, -86), QPointF(5, -86)});
         painter.restore();
         needle(std::fmod(*value, 10000.0) / 10000.0 * 360, 48, 5, ink);
@@ -315,7 +330,7 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
     {
         painter.save();
         painter.rotate(*value * (22.0 / 3.0));
-        painter.setPen(QPen(ink, 4, Qt::SolidLine, Qt::RoundCap));
+        painter.setPen(QPen(ink, 4 * style.needleWidth, Qt::SolidLine, Qt::RoundCap));
         painter.drawLine(-41, 0, 41, 0);
         painter.drawLine(0, -16, 0, 12);
         painter.drawLine(-13, 10, 13, 10);
@@ -323,7 +338,7 @@ void AnalogueFlightDial::paintValue(std::optional<double> value, bool night)
         return;
     }
     painter.setPen(QPen(QColor("#111216"), 1));
-    painter.setBrush(ink);
-    painter.drawEllipse(QPointF(), 5, 5);
+    painter.setBrush(classic ? ink : night ? style.cap.darker(117) : style.cap);
+    painter.drawEllipse(QPointF(), style.capRadius, style.capRadius);
 }
 }
