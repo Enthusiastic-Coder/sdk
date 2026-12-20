@@ -1,0 +1,45 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QImage>
+#include <QRectF>
+
+#include <optional>
+
+class QPainter;
+
+namespace jibbs
+{
+struct GlassPfdTelemetry
+{
+    enum class Direction { TrueHeading, MagneticHeading, Track };
+
+    std::optional<double> pitchDegrees;
+    std::optional<double> bankDegrees;
+    std::optional<double> speedKnots;
+    bool usesGroundSpeed = false;
+    std::optional<double> altitudeFeet;
+    std::optional<double> directionDegrees;
+    Direction direction = Direction::TrueHeading;
+    std::optional<double> groundSpeedKnots;
+    std::optional<double> verticalSpeedFeetPerMinute;
+
+    bool operator==(const GlassPfdTelemetry& other) const;
+};
+
+class GlassPfdRenderer
+{
+public:
+    enum class Style { SR22 };
+    static constexpr int designWidth = 770;
+    static constexpr int designHeight = 512;
+
+    void render(QPainter& painter, const QRectF& viewport, GlassPfdTelemetry telemetry, Style style = Style::SR22);
+
+private:
+    QImage _frame;
+    QElapsedTimer _refresh;
+    GlassPfdTelemetry _previous;
+    Style _style = Style::SR22;
+};
+}
