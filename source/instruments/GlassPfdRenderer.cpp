@@ -23,14 +23,19 @@ struct Appearance
     QString title;
     QColor sky;
     QColor earth;
+    bool rectangular = false;
+    qreal speedTickSpacing = 30;
 };
 
 const Appearance& appearanceFor(GlassPfdRenderer::Style style)
 {
     static const Appearance sr22{QStringLiteral("PRIMARY FLIGHT"), QColor(42, 121, 184), QColor(126, 82, 47)};
+    static const Appearance c172{QStringLiteral("C172  PRIMARY FLIGHT"), QColor(39, 105, 173), QColor(114, 76, 44),
+                                 true, 36};
     switch (style)
     {
     case GlassPfdRenderer::Style::SR22: return sr22;
+    case GlassPfdRenderer::Style::C172G1000: return c172;
     }
     return sr22;
 }
@@ -38,16 +43,25 @@ const Appearance& appearanceFor(GlassPfdRenderer::Style style)
 void label(QPainter& p, const QRectF& box, const QString& value, int size,
            const QColor& colour = white, Qt::Alignment alignment = Qt::AlignCenter)
 {
-    static const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    QFont font = fixed;
+    QFont font = p.font();
     font.setPixelSize(size);
     p.setFont(font);
     p.setPen(colour);
     p.drawText(box, alignment, value);
 }
 
-void frame(QPainter& p, const QRectF& rect)
+void frame(QPainter& p, const QRectF& rect, const Appearance& appearance)
 {
+    if (appearance.rectangular)
+    {
+        p.setPen(QPen(QColor(63, 70, 76), 2));
+        p.setBrush(QColor(26, 30, 34));
+        p.drawRoundedRect(rect, 3, 3);
+        p.setPen(QPen(QColor(8, 10, 12), 2));
+        p.setBrush(QColor(5, 9, 12));
+        p.drawRect(rect.adjusted(8, 7, -8, -7));
+        return;
+    }
     p.setPen(QPen(border, 2));
     p.setBrush(screen);
     p.drawRoundedRect(rect, 9, 9);
@@ -122,14 +136,14 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.restore();
 }
 
-void tape(QPainter& p, const QRectF& rect, double value, bool speed)
+void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appearance& appearance)
 {
     p.save();
     p.setClipRect(rect, Qt::IntersectClip);
-    p.fillRect(rect, QColor(23, 38, 46));
+    p.fillRect(rect, appearance.rectangular ? QColor(41, 47, 53) : QColor(23, 38, 46));
     const double step = speed ? 10 : 100;
     const double cy = rect.center().y();
-    const double spacing = 30;
+    const double spacing = speed ? appearance.speedTickSpacing : 30;
     const double base = std::floor(value / step) * step;
     for (int i = -6; i <= 6; ++i)
     {
@@ -143,9 +157,12 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed)
               number(mark), speed ? 19 : 18);
     }
     const QRectF readout(rect.x() + 2, cy - 23, rect.width() - 4, 46);
-    p.setPen(QPen(cyan, 2));
+    p.setPen(QPen(appearance.rectangular ? white : cyan, 2));
     p.setBrush(background);
-    p.drawRoundedRect(readout, 4, 4);
+    if (appearance.rectangular)
+        p.drawRect(readout);
+    else
+        p.drawRoundedRect(readout, 4, 4);
     label(p, readout, number(value), speed ? 29 : 25, white);
     p.restore();
 }
@@ -179,11 +196,18 @@ void compass(QPainter& p, const QPointF& c, double radius, double heading)
 
 void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance)
 {
+    static const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    static const QFont sans = [] {
+        QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        font.setWeight(QFont::DemiBold);
+        return font;
+    }();
+    p.setFont(appearance.rectangular ? sans : fixed);
     const QString unavailable = QStringLiteral("N/A");
     const QRectF attitudeBox(120, 70, 514, 280);
     const QRectF speedBox(26, 70, 90, 280);
     const QRectF altitudeBox(638, 70, 106, 280);
-    frame(p, QRectF(10, 10, 750, 492));
+    frame(p, QRectF(10, 10, 750, 492), appearance);
     label(p, QRectF(30, 17, 710, 26), appearance.title, 17, muted);
     label(p, QRectF(26, 43, 90, 24), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), 17, cyan);
     label(p, QRectF(638, 43, 106, 24), QStringLiteral("ALT FT"), 17, cyan);
@@ -194,11 +218,11 @@ void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearan
     label(p, QRectF(120, 44, 514, 22), QStringLiteral("ESTIMATED ATTITUDE"), 15, muted);
 
     if (f.speedKnots)
-        tape(p, speedBox, *f.speedKnots, true);
+        tape(p, speedBox, *f.speedKnots, true, appearance);
     else
         label(p, speedBox, unavailable, 20, amber);
     if (f.altitudeFeet)
-        tape(p, altitudeBox, *f.altitudeFeet, false);
+        tape(p, altitudeBox, *f.altitudeFeet, false, appearance);
     else
         label(p, altitudeBox, unavailable, 20, amber);
 
