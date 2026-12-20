@@ -20,22 +20,29 @@ const QColor amber(255, 193, 91);
 
 struct Appearance
 {
+    enum class Bezel { Rounded, Rectangular, Recessed };
+    enum class Symbol { Wings, Diamond };
     QString title;
     QColor sky;
     QColor earth;
-    bool rectangular = false;
+    Bezel bezel = Bezel::Rounded;
     qreal speedTickSpacing = 30;
+    qreal speedTickKnots = 10;
+    Symbol symbol = Symbol::Wings;
 };
 
 const Appearance& appearanceFor(GlassPfdRenderer::Style style)
 {
     static const Appearance sr22{QStringLiteral("PRIMARY FLIGHT"), QColor(42, 121, 184), QColor(126, 82, 47)};
     static const Appearance c172{QStringLiteral("C172  PRIMARY FLIGHT"), QColor(39, 105, 173), QColor(114, 76, 44),
-                                 true, 36};
+                                 Appearance::Bezel::Rectangular, 36};
+    static const Appearance aw139{QStringLiteral("AW139  PRIMARY FLIGHT"), QColor(44, 109, 143), QColor(108, 78, 56),
+                                  Appearance::Bezel::Recessed, 22, 5, Appearance::Symbol::Diamond};
     switch (style)
     {
     case GlassPfdRenderer::Style::SR22: return sr22;
     case GlassPfdRenderer::Style::C172G1000: return c172;
+    case GlassPfdRenderer::Style::AW139: return aw139;
     }
     return sr22;
 }
@@ -52,7 +59,17 @@ void label(QPainter& p, const QRectF& box, const QString& value, int size,
 
 void frame(QPainter& p, const QRectF& rect, const Appearance& appearance)
 {
-    if (appearance.rectangular)
+    if (appearance.bezel == Appearance::Bezel::Recessed)
+    {
+        p.setPen(QPen(QColor(68, 80, 88), 2));
+        p.setBrush(QColor(23, 29, 35));
+        p.drawRoundedRect(rect, 7, 7);
+        p.setPen(QPen(QColor(50, 65, 73), 1.5));
+        p.setBrush(QColor(7, 15, 19));
+        p.drawRoundedRect(rect.adjusted(7, 6, -7, -6), 3, 3);
+        return;
+    }
+    if (appearance.bezel == Appearance::Bezel::Rectangular)
     {
         p.setPen(QPen(QColor(63, 70, 76), 2));
         p.setBrush(QColor(26, 30, 34));
@@ -126,13 +143,27 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.setBrush(white);
     p.drawPolygon(QPolygonF{pointer, polar(-bankDegrees - 3, radius - 27),
                             polar(-bankDegrees + 3, radius - 27)});
+    const bool diamond = appearance.symbol == Appearance::Symbol::Diamond;
+    const auto wings = [&p, diamond] {
+        for (const int side : {-1, 1})
+        {
+            const QPointF points[] = {{side * (diamond ? 79.0 : 92.0), 0}, {side * 28.0, 0},
+                                      {side * 28.0, diamond ? 8.0 : 13.0}};
+            p.drawPolyline(points, 3);
+        }
+    };
     p.setPen(QPen(QColor(12, 19, 24), 7, Qt::SolidLine, Qt::RoundCap));
-    for (int side : {-1, 1})
-        p.drawPolyline(QPolygonF{{side * 92.0, 0}, {side * 28.0, 0}, {side * 28.0, 13}});
-    p.setPen(QPen(amber, 3, Qt::SolidLine, Qt::RoundCap));
-    for (int side : {-1, 1})
-        p.drawPolyline(QPolygonF{{side * 92.0, 0}, {side * 28.0, 0}, {side * 28.0, 13}});
-    p.drawEllipse(QPointF(), 3, 3);
+    wings();
+    p.setPen(QPen(diamond ? QColor(149, 239, 189) : amber, 3, Qt::SolidLine, Qt::RoundCap));
+    wings();
+    if (diamond)
+    {
+        const QPointF center[] = {{-7, 0}, {0, -5}, {7, 0}, {0, 5}};
+        p.setBrush(Qt::NoBrush);
+        p.drawPolygon(center, 4);
+    }
+    else
+        p.drawEllipse(QPointF(), 3, 3);
     p.restore();
 }
 
@@ -140,26 +171,48 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
 {
     p.save();
     p.setClipRect(rect, Qt::IntersectClip);
-    p.fillRect(rect, appearance.rectangular ? QColor(41, 47, 53) : QColor(23, 38, 46));
-    const double step = speed ? 10 : 100;
+    const bool recessed = appearance.bezel == Appearance::Bezel::Recessed;
+    const bool rectangular = appearance.bezel == Appearance::Bezel::Rectangular;
+    p.fillRect(rect, recessed ? QColor(30, 48, 54) : rectangular ? QColor(41, 47, 53) : QColor(23, 38, 46));
+    const double step = speed ? appearance.speedTickKnots : 100;
     const double cy = rect.center().y();
     const double spacing = speed ? appearance.speedTickSpacing : 30;
     const double base = std::floor(value / step) * step;
-    for (int i = -6; i <= 6; ++i)
+    const int tickCount = std::max(6, qCeil(rect.height() / (2 * spacing)) + 1);
+    for (int i = -tickCount; i <= tickCount; ++i)
     {
         const double mark = base + i * step;
         if (speed && mark < 0) continue;
         const double y = cy - (mark - value) * spacing / step;
         const double x = speed ? rect.right() : rect.left();
         p.setPen(QPen(muted, 1.5));
-        p.drawLine(QPointF(x, y), QPointF(x + (speed ? -10 : 10), y));
-        label(p, QRectF(rect.x() + (speed ? 0 : 9), y - 12, rect.width() - 9, 24),
-              number(mark), speed ? 19 : 18);
+        const bool major = !speed || step >= 10 || std::fmod(mark, 10.0) == 0;
+        const int tickLength = major ? 10 : 5;
+        p.drawLine(QPointF(x, y), QPointF(x + (speed ? -tickLength : tickLength), y));
+        if (major)
+            label(p, QRectF(rect.x() + (speed ? 0 : 9), y - 12, rect.width() - 9, 24),
+                  number(mark), speed ? 19 : 18);
     }
     const QRectF readout(rect.x() + 2, cy - 23, rect.width() - 4, 46);
-    p.setPen(QPen(appearance.rectangular ? white : cyan, 2));
+    p.setPen(QPen(rectangular ? white : cyan, 2));
     p.setBrush(background);
-    if (appearance.rectangular)
+    if (recessed)
+    {
+        const qreal left = readout.left() + (speed ? 0 : 9);
+        const qreal right = readout.right() - (speed ? 9 : 0);
+        const qreal edge = speed ? right : left;
+        const QPointF points[] = {{left, readout.top()}, {right, readout.top()},
+                                  {edge, cy - 7}, {speed ? readout.right() : readout.left(), cy},
+                                  {edge, cy + 7}, {right, readout.bottom()}, {left, readout.bottom()}};
+        if (speed)
+            p.drawPolygon(points, 7);
+        else
+        {
+            const QPointF altitudePoints[] = {points[0], points[1], points[5], points[6], points[4], points[3], points[2]};
+            p.drawPolygon(altitudePoints, 7);
+        }
+    }
+    else if (rectangular)
         p.drawRect(readout);
     else
         p.drawRoundedRect(readout, 4, 4);
@@ -202,7 +255,14 @@ void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearan
         font.setWeight(QFont::DemiBold);
         return font;
     }();
-    p.setFont(appearance.rectangular ? sans : fixed);
+    static const QFont condensed = [] {
+        QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+        font.setWeight(QFont::Medium);
+        font.setStretch(90);
+        return font;
+    }();
+    p.setFont(appearance.bezel == Appearance::Bezel::Recessed ? condensed
+        : appearance.bezel == Appearance::Bezel::Rectangular ? sans : fixed);
     const QString unavailable = QStringLiteral("N/A");
     const QRectF attitudeBox(120, 70, 514, 280);
     const QRectF speedBox(26, 70, 90, 280);
