@@ -284,19 +284,25 @@ void boeingPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& ap
         const double d = m <= 2000 ? m * 0.055 : 110 + std::min(m - 2000, 4000.0) * 0.012;
         return vs.center().y() - std::copysign(d, rate);
     };
-    p.fillRect(vs, QColor(32, 39, 44));
+    const QColor vsBackground(32, 39, 44);
+    p.fillRect(vs, vsBackground);
+    if (f.verticalSpeedFeetPerMinute)
+    {
+        p.setPen(QPen(white, 2.5));
+        p.drawLine(QPointF(735, vs.center().y()), QPointF(671, yFor(*f.verticalSpeedFeetPerMinute)));
+    }
     for (int rate : {-6000, -2000, -1000, 0, 1000, 2000, 6000})
     {
         const double y = yFor(rate);
         p.setPen(QPen(white, 1.5));
         p.drawLine(QPointF(671, y), QPointF(680, y));
-        label(p, QRectF(682, y-9, 24, 18), QString::number(std::abs(rate)/1000), 14);
+        const QRectF tickLabel(682, y - 9, 24, 18);
+        p.fillRect(tickLabel, vsBackground);
+        label(p, tickLabel, QString::number(std::abs(rate)/1000), 14);
     }
     if (f.verticalSpeedFeetPerMinute)
     {
         const double rate = *f.verticalSpeedFeetPerMinute;
-        p.setPen(QPen(white, 2.5));
-        p.drawLine(QPointF(735, vs.center().y()), QPointF(671, yFor(rate)));
         label(p, QRectF(550, 394, 188, 25), (rate > 0 ? QStringLiteral("+") : QString()) + number(rate) + QStringLiteral(" FPM"), 17);
     }
     else label(p, QRectF(550, 394, 188, 25), QStringLiteral("VS N/A"), 17, amber);
@@ -426,8 +432,9 @@ void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPf
         else
             value.reset();
     };
+    if (telemetry.mach && *telemetry.mach <= 0)
+        telemetry.mach.reset();
     quantize(telemetry.mach, 100);
-    if (telemetry.mach && *telemetry.mach <= 0) telemetry.mach.reset();
     quantize(telemetry.pitchDegrees, 10);
     quantize(telemetry.bankDegrees, 10);
     quantize(telemetry.speedKnots, 10);
