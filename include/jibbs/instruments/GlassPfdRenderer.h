@@ -24,13 +24,15 @@ struct GlassPfdTelemetry
     std::optional<double> groundSpeedKnots;
     std::optional<double> verticalSpeedFeetPerMinute;
 
+    std::optional<double> mach;
+
     bool operator==(const GlassPfdTelemetry& other) const;
 };
 
 class GlassPfdRenderer
 {
 public:
-    enum class Style { SR22, C172G1000, AW139 };
+    enum class Style { SR22, C172G1000, AW139, Boeing };
     static constexpr int designWidth = 770;
     static constexpr int designHeight = 512;
 

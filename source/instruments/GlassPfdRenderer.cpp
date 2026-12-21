@@ -29,6 +29,7 @@ struct Appearance
     qreal speedTickSpacing = 30;
     qreal speedTickKnots = 10;
     Symbol symbol = Symbol::Wings;
+    bool airliner = false;
 };
 
 const Appearance& appearanceFor(GlassPfdRenderer::Style style)
@@ -38,11 +39,14 @@ const Appearance& appearanceFor(GlassPfdRenderer::Style style)
                                  Appearance::Bezel::Rectangular, 36};
     static const Appearance aw139{QStringLiteral("AW139  PRIMARY FLIGHT"), QColor(44, 109, 143), QColor(108, 78, 56),
                                   Appearance::Bezel::Recessed, 22, 5, Appearance::Symbol::Diamond};
+    static const Appearance boeing{QStringLiteral("BOEING  PRIMARY FLIGHT"), QColor(48, 126, 194), QColor(145, 91, 48),
+                                   Appearance::Bezel::Rectangular, 24, 10, Appearance::Symbol::Wings, true};
     switch (style)
     {
     case GlassPfdRenderer::Style::SR22: return sr22;
     case GlassPfdRenderer::Style::C172G1000: return c172;
     case GlassPfdRenderer::Style::AW139: return aw139;
+    case GlassPfdRenderer::Style::Boeing: return boeing;
     }
     return sr22;
 }
@@ -114,11 +118,11 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.fillRect(QRectF(-2000, 0, 4000, 2000), appearance.earth);
     p.setPen(QPen(white, 2.5));
     p.drawLine(QPointF(-1000, 0), QPointF(1000, 0));
-    for (int pitch = -90; pitch <= 90; pitch += 5)
+    for (int pitch = -90; pitch <= 90; pitch += appearance.airliner ? 10 : 5)
     {
         if (pitch == 0) continue;
         const double y = -pitch * pixelsPerDegree;
-        const bool major = pitch % 10 == 0;
+        const bool major = pitch % (appearance.airliner ? 20 : 10) == 0;
         const double w = major ? 34 : 18;
         p.setPen(QPen(white, 1.8));
         p.drawLine(QPointF(-w, y), QPointF(w, y));
@@ -135,7 +139,7 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.setClipRect(rect, Qt::IntersectClip);
     p.translate(c);
     p.setPen(QPen(white, 1.8));
-    constexpr double radius = 110;
+    const double radius = appearance.airliner ? 148 : 110;
     for (int angle : {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60})
         p.drawLine(polar(angle, radius), polar(angle, radius - (angle % 30 == 0 ? 12 : 6)));
     const QPointF pointer = polar(-std::remainder(bankDegrees, 360.0), radius - 15);
@@ -186,7 +190,9 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
         const double y = cy - (mark - value) * spacing / step;
         const double x = speed ? rect.right() : rect.left();
         p.setPen(QPen(muted, 1.5));
-        const bool major = !speed || step >= 10 || std::fmod(mark, 10.0) == 0;
+        const bool major = appearance.airliner
+            ? std::fmod(mark, speed ? 20.0 : 200.0) == 0
+            : !speed || step >= 10 || std::fmod(mark, 10.0) == 0;
         const int tickLength = major ? 10 : 5;
         p.drawLine(QPointF(x, y), QPointF(x + (speed ? -tickLength : tickLength), y));
         if (major)
@@ -194,7 +200,7 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
                   number(mark), speed ? 19 : 18);
     }
     const QRectF readout(rect.x() + 2, cy - 23, rect.width() - 4, 46);
-    p.setPen(QPen(rectangular ? white : cyan, 2));
+    p.setPen(QPen((rectangular || appearance.airliner) ? white : cyan, 2));
     p.setBrush(background);
     if (recessed)
     {
@@ -247,8 +253,99 @@ void compass(QPainter& p, const QPointF& c, double radius, double heading)
     p.drawPolygon(QPolygonF{c + QPointF(0, -radius + 8), c + QPointF(-5, -radius - 2), c + QPointF(5, -radius - 2)});
 }
 
+// Boeing-inspired geometry; all indications use the same tracked telemetry.
+void boeingPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance)
+{
+    QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
+    font.setStretch(90);
+    p.setFont(font);
+    frame(p, QRectF(10, 10, 750, 492), appearance);
+    const QRectF horizon(204, 48, 338, 338);
+    const QRectF speed(91, 48, 106, 338), altitude(549, 48, 113, 338);
+    const QString na = QStringLiteral("N/A");
+    Appearance a = appearance;
+    a.sky = QColor(35, 103, 166);
+    a.earth = QColor(118, 76, 43);
+    a.bezel = Appearance::Bezel::Recessed; // pointed tape windows
+    label(p, QRectF(204, 19, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), 15, muted);
+    label(p, QRectF(91, 19, 106, 25), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), 16);
+    label(p, QRectF(549, 19, 113, 25), QStringLiteral("ALT FT"), 16);
+    if (f.pitchDegrees && f.bankDegrees)
+        attitude(p, horizon, *f.pitchDegrees, *f.bankDegrees, a);
+    else label(p, horizon, QStringLiteral("ATT N/A"), 24, amber);
+    if (f.speedKnots) tape(p, speed, *f.speedKnots, true, a);
+    else label(p, speed, na, 20, amber);
+    if (f.altitudeFeet) tape(p, altitude, *f.altitudeFeet, false, a);
+    else label(p, altitude, na, 20, amber);
+
+    const QRectF vs(669, 48, 69, 338);
+    const auto yFor = [&vs](double rate) {
+        const double m = std::abs(rate);
+        const double d = m <= 2000 ? m * 0.055 : 110 + std::min(m - 2000, 4000.0) * 0.012;
+        return vs.center().y() - std::copysign(d, rate);
+    };
+    p.fillRect(vs, QColor(32, 39, 44));
+    for (int rate : {-6000, -2000, -1000, 0, 1000, 2000, 6000})
+    {
+        const double y = yFor(rate);
+        p.setPen(QPen(white, 1.5));
+        p.drawLine(QPointF(671, y), QPointF(680, y));
+        label(p, QRectF(682, y-9, 24, 18), QString::number(std::abs(rate)/1000), 14);
+    }
+    if (f.verticalSpeedFeetPerMinute)
+    {
+        const double rate = *f.verticalSpeedFeetPerMinute;
+        p.setPen(QPen(white, 2.5));
+        p.drawLine(QPointF(735, vs.center().y()), QPointF(671, yFor(rate)));
+        label(p, QRectF(550, 394, 188, 25), (rate > 0 ? QStringLiteral("+") : QString()) + number(rate) + QStringLiteral(" FPM"), 17);
+    }
+    else label(p, QRectF(550, 394, 188, 25), QStringLiteral("VS N/A"), 17, amber);
+    label(p, QRectF(669, 19, 69, 25), QStringLiteral("VS"), 15);
+
+    // Partial compass rose: no selected-heading bug or invented guidance.
+    const QRectF arcBox(204, 391, 338, 101);
+    QString source = QStringLiteral("HDG");
+    if (f.directionDegrees)
+    {
+        const double heading = *f.directionDegrees;
+        if (f.direction == GlassPfdTelemetry::Direction::TrueHeading) source = QStringLiteral("HDG TRUE");
+        else if (f.direction == GlassPfdTelemetry::Direction::MagneticHeading) source = QStringLiteral("HDG MAG");
+        else source = QStringLiteral("TRACK");
+        p.save();
+        p.setClipRect(arcBox, Qt::IntersectClip);
+        const QPointF c(373, 573);
+        constexpr double r = 151;
+        p.setPen(QPen(white, 1.5));
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(QRectF(c.x()-r,c.y()-r,2*r,2*r), 45*16, 90*16);
+        for (int b = 0; b < 360; b += 5)
+        {
+            const double rel = std::remainder(b-heading, 360.0);
+            if (std::abs(rel) > 45) continue;
+            p.setPen(QPen(white, 1.5));
+            p.drawLine(c+polar(rel,r), c+polar(rel,r-(b%10==0?10:5)));
+            if (b%10==0)
+            {
+                const QPointF pt = c+polar(rel,r-23);
+                label(p, QRectF(pt.x()-15,pt.y()-9,30,18), QString::number(b/10), 15);
+            }
+        }
+        p.setPen(QPen(white, 2));
+        p.drawLine(QPointF(373, 414), QPointF(373, 425));
+        p.restore();
+    }
+    label(p, QRectF(204, 389, 338, 25), source + QStringLiteral(" ") + (f.directionDegrees ? bearing(*f.directionDegrees) + QChar(0x00b0) : na), 19);
+    label(p, QRectF(25, 410, 174, 26), f.mach ? QStringLiteral("MACH %1").arg(*f.mach,0,'f',2) : QStringLiteral("MACH N/A"), 18);
+    label(p, QRectF(25, 441, 174, 26), f.groundSpeedKnots ? QStringLiteral("GS %1 KT").arg(number(*f.groundSpeedKnots)) : QStringLiteral("GS N/A"), 17);
+}
+
 void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance)
 {
+    if (appearance.airliner)
+    {
+        boeingPrimary(p, f, appearance);
+        return;
+    }
     static const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     static const QFont sans = [] {
         QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
@@ -270,12 +367,12 @@ void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearan
     frame(p, QRectF(10, 10, 750, 492), appearance);
     label(p, QRectF(30, 17, 710, 26), appearance.title, 17, muted);
     label(p, QRectF(26, 43, 90, 24), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), 17, cyan);
-    label(p, QRectF(638, 43, 106, 24), QStringLiteral("ALT FT"), 17, cyan);
+    label(p, QRectF(altitudeBox.x(), 43, 106, 24), QStringLiteral("ALT FT"), 17, cyan);
     if (f.pitchDegrees && f.bankDegrees)
         attitude(p, attitudeBox, *f.pitchDegrees, *f.bankDegrees, appearance);
     else
         label(p, attitudeBox, QStringLiteral("ATT N/A"), 26, amber);
-    label(p, QRectF(120, 44, 514, 22), QStringLiteral("ESTIMATED ATTITUDE"), 15, muted);
+    label(p, QRectF(attitudeBox.x(), 44, attitudeBox.width(), 22), QStringLiteral("ESTIMATED ATTITUDE"), 15, muted);
 
     if (f.speedKnots)
         tape(p, speedBox, *f.speedKnots, true, appearance);
@@ -313,10 +410,10 @@ void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearan
 bool GlassPfdTelemetry::operator==(const GlassPfdTelemetry& other) const
 {
     return std::tie(pitchDegrees, bankDegrees, speedKnots, usesGroundSpeed, altitudeFeet, directionDegrees,
-                    direction, groundSpeedKnots, verticalSpeedFeetPerMinute)
+                    direction, groundSpeedKnots, verticalSpeedFeetPerMinute, mach)
         == std::tie(other.pitchDegrees, other.bankDegrees, other.speedKnots, other.usesGroundSpeed,
                     other.altitudeFeet, other.directionDegrees, other.direction, other.groundSpeedKnots,
-                    other.verticalSpeedFeetPerMinute);
+                    other.verticalSpeedFeetPerMinute, other.mach);
 }
 
 void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPfdTelemetry telemetry, Style style)
@@ -329,6 +426,8 @@ void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPf
         else
             value.reset();
     };
+    quantize(telemetry.mach, 100);
+    if (telemetry.mach && *telemetry.mach <= 0) telemetry.mach.reset();
     quantize(telemetry.pitchDegrees, 10);
     quantize(telemetry.bankDegrees, 10);
     quantize(telemetry.speedKnots, 10);
