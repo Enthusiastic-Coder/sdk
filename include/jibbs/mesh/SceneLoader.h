@@ -8,6 +8,7 @@
 
 #include <vector>
 #include <functional>
+#include <optional>
 
 #include <QString>
 #include <QFuture>
@@ -38,6 +39,7 @@ public:
     const BoundingBox& getBoundingBox() const;
     const AircraftClearanceGeometry& clearanceGeometry() const { return _clearanceGeometry; }
     const AircraftClearanceGeometry& extendedGearGeometry() const { return _extendedGearGeometry; }
+    const std::optional<Vector3F>& labelAttachment() const { return _labelAttachment; }
 
 signals:
     void onLoaded();
@@ -54,6 +56,7 @@ private:
     void recursiveProcess(aiNode* node, const aiScene* _scene, Vector3F &minV, Vector3F &maxV);
     BoundingBox processMesh(aiString name, aiMesh* mesh, const aiScene* _scene);
     BoundingBox _BoundingBox;
+    std::optional<Vector3F> _labelAttachment;
     AircraftClearanceGeometry _clearanceGeometry;
     std::vector<Vector3F> _clearanceVertices;
     AircraftClearanceGeometry _extendedGearGeometry;

@@ -15,7 +15,57 @@
 #include <QMutexLocker>
 
 #include <stdlib.h>
+#include <algorithm>
+#include <cmath>
 #include <limits>
+
+namespace
+{
+std::optional<Vector3F> fuselageLabelAttachment(const aiScene& scene, const Vector3F& low, const Vector3F& high)
+{
+    const float length = high.z - low.z;
+    if (!(length > 0) || low.x > 0 || high.x < 0)
+        return std::nullopt;
+
+    // Intersect vertical lines with the centreline of the forward fuselage.
+    // Prefer the central station, with two alternatives for split or open meshes.
+    const float stations[] = {low.z + 0.42f * length, low.z + 0.32f * length, low.z + 0.50f * length};
+    float roof[] = {-std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+                    -std::numeric_limits<float>::infinity()};
+    for (unsigned int i = 0; i < scene.mNumMeshes; ++i)
+    {
+        const auto& mesh = *scene.mMeshes[i];
+        for (unsigned int j = 0; j < mesh.mNumFaces; ++j)
+        {
+            const auto& face = mesh.mFaces[j];
+            if (face.mNumIndices != 3)
+                continue;
+            const auto& a = mesh.mVertices[face.mIndices[0]];
+            const auto& b = mesh.mVertices[face.mIndices[1]];
+            const auto& c = mesh.mVertices[face.mIndices[2]];
+            if (std::min({a.x, b.x, c.x}) > 0 || std::max({a.x, b.x, c.x}) < 0)
+                continue;
+            const float dx1 = b.x - a.x, dz1 = b.z - a.z;
+            const float dx2 = c.x - a.x, dz2 = c.z - a.z;
+            const float determinant = dx1 * dz2 - dx2 * dz1;
+            if (std::abs(determinant) < 1e-8f)
+                continue;
+            for (int k = 0; k < 3; ++k)
+            {
+                const float dz = stations[k] - a.z;
+                const float u = (-a.x * dz2 - dx2 * dz) / determinant;
+                const float v = (dx1 * dz + a.x * dz1) / determinant;
+                if (u >= -1e-5f && v >= -1e-5f && u + v <= 1.00001f)
+                    roof[k] = std::max(roof[k], a.y + u * (b.y - a.y) + v * (c.y - a.y));
+            }
+        }
+    }
+    for (int k = 0; k < 3; ++k)
+        if (std::isfinite(roof[k]))
+            return Vector3F(0, roof[k] + 0.015f, stations[k]);
+    return std::nullopt;
+}
+}
 
 
 namespace {
@@ -173,6 +223,8 @@ void sceneLoader::load(const QString &filename)
         recursiveProcess(scene->mRootNode, scene, minV, maxV);
         _BoundingBox.setLimits(minV, maxV);
         _CG = (maxV.y - minV.y) * 0.3f + minV.y;
+        if (_filename.startsWith(QStringLiteral(":/adsbmodels/")))
+            _labelAttachment = fuselageLabelAttachment(*scene, minV, maxV);
         _clearanceGeometry.build(std::move(_clearanceVertices));
         _extendedGearGeometry.build(std::move(_gearVertices));
         aiReleaseImport(scene);

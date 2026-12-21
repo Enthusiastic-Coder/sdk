@@ -52,6 +52,7 @@ public:
     const BoundingBox& getBoundingBox() const;
     const AircraftClearanceGeometry& clearanceGeometry() const { return _scene->clearanceGeometry(); }
     const AircraftClearanceGeometry& extendedGearGeometry() const { return _scene->extendedGearGeometry(); }
+    const std::optional<Vector3F>& labelAttachment() const { return _scene->labelAttachment(); }
 
 private slots:
     void prepareSkin();
