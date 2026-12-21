@@ -32,7 +32,7 @@ struct GlassPfdTelemetry
 class GlassPfdRenderer
 {
 public:
-    enum class Style { SR22, C172G1000, AW139, Boeing };
+    enum class Style { SR22, C172G1000, AW139, Boeing, Embraer };
     static constexpr int designWidth = 770;
     static constexpr int designHeight = 512;
 
