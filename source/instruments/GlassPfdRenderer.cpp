@@ -1,6 +1,7 @@
 #include <jibbs/instruments/GlassPfdRenderer.h>
 
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -344,8 +345,12 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     font.setStretch(modernReadouts ? 100 : 90);
     p.setFont(font);
     frame(p, QRectF(10, 10, 750, 492), appearance);
-    const QRectF horizon(204, 48, 338, 338);
-    const QRectF speed(91, 48, 106, 338), altitude(549, 48, 113, 338);
+    const qreal modeSpace = airbus ? 36 : 0;
+    if (airbus)
+        drawReportedNavigationModes(p, QRectF(22, 18, 726, 36), f.reportedNavigationModes);
+    const QRectF horizon(204, 48 + modeSpace, 338, 338 - modeSpace);
+    const QRectF speed(91, horizon.top(), 106, horizon.height());
+    const QRectF altitude(549, horizon.top(), 113, horizon.height());
     const QString na = QStringLiteral("N/A");
     Appearance a = appearance;
     if (boeing)
@@ -354,9 +359,9 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
         a.earth = QColor(132, 80, 36);
         a.bezel = Appearance::Bezel::Recessed; // pointed tape windows
     }
-    label(p, QRectF(204, 19, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), modernReadouts || boeing ? 19 : 15, modernReadouts || boeing ? white : muted);
-    label(p, QRectF(91, 19, 106, 25), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), modernReadouts || boeing ? 20 : 16, sourceColour);
-    label(p, QRectF(549, 19, 113, 25), QStringLiteral("ALT FT"), modernReadouts || boeing ? 20 : 16, sourceColour);
+    label(p, QRectF(204, 19 + modeSpace, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), modernReadouts || boeing ? 19 : 15, modernReadouts || boeing ? white : muted);
+    label(p, QRectF(91, 19 + modeSpace, 106, 25), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), modernReadouts || boeing ? 20 : 16, sourceColour);
+    label(p, QRectF(549, 19 + modeSpace, 113, 25), QStringLiteral("ALT FT"), modernReadouts || boeing ? 20 : 16, sourceColour);
     if (f.pitchDegrees && f.bankDegrees)
         attitude(p, horizon, *f.pitchDegrees, *f.bankDegrees, a, compact);
     else label(p, horizon, QStringLiteral("ATT N/A"), 24, amber);
@@ -365,11 +370,11 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     if (f.altitudeFeet) tape(p, altitude, *f.altitudeFeet, false, a, compact);
     else label(p, altitude, na, 20, amber);
 
-    const QRectF vs(669, 48, 69, 338);
+    const QRectF vs(669, horizon.top(), 69, horizon.height());
     const auto yFor = [&vs](double rate) {
         const double m = std::abs(rate);
         const double d = m <= 2000 ? m * 0.055 : 110 + std::min(m - 2000, 4000.0) * 0.012;
-        return vs.center().y() - std::copysign(d, rate);
+        return vs.center().y() - std::copysign(d * vs.height() / 338.0, rate);
     };
     const QColor vsBackground = embraer ? QColor(23, 41, 50) : QColor(32, 39, 44);
     p.fillRect(vs, vsBackground);
@@ -413,7 +418,7 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
               boeing ? 23 : airbus ? 21 : 17, boeing ? boeingGreen : airbus ? airbusGreen : white);
     }
     else label(p, QRectF(550, 394, 188, 25), QStringLiteral("VS N/A"), 17, amber);
-    label(p, QRectF(669, 19, 69, 25), QStringLiteral("VS"), modernReadouts ? 20 : 15, sourceColour);
+    label(p, QRectF(669, 19 + modeSpace, 69, 25), QStringLiteral("VS"), modernReadouts ? 20 : 15, sourceColour);
 
     // Partial compass rose: no selected-heading bug or invented guidance.
     const QRectF arcBox(204, 391, 338, 101);
@@ -533,13 +538,77 @@ void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearan
 }
 }
 
+void drawReportedNavigationModes(QPainter& p, const QRectF& viewport, const QStringList& modes)
+{
+    if (viewport.isEmpty())
+        return;
+
+    QStringList verticalModes;
+    QStringList lateralModes;
+    QStringList statusModes;
+    for (const QString& reportedMode : modes)
+    {
+        QString mode = reportedMode.trimmed().toUpper();
+        if (mode == QStringLiteral("AUTOPILOT"))
+            mode = QStringLiteral("AP");
+        else if (mode == QStringLiteral("ALTHOLD"))
+            mode = QStringLiteral("ALT HOLD");
+        else if (mode == QStringLiteral("APPROACH"))
+            mode = QStringLiteral("APP");
+        QStringList& group = mode == QStringLiteral("VNAV") || mode == QStringLiteral("ALT HOLD")
+            ? verticalModes : mode == QStringLiteral("LNAV") ? lateralModes : statusModes;
+        if (!mode.isEmpty() && !group.contains(mode))
+            group.append(mode);
+    }
+    p.save();
+    p.translate(viewport.topLeft());
+    const qreal scale = viewport.height() / 22;
+    p.scale(scale, scale);
+    const qreal width = viewport.width() / scale;
+    const QRectF modeStrip(0, 0, width, 22);
+    QFont font = p.font();
+    font.setPixelSize(11);
+    p.setFont(font);
+    p.setPen(QPen(QColor("#344955"), 1));
+    p.setBrush(QColor("#131f28"));
+    p.drawRoundedRect(modeStrip, 2, 2);
+    if (verticalModes.isEmpty() && lateralModes.isEmpty() && statusModes.isEmpty())
+    {
+        p.setPen(QColor("#9bafbb"));
+        p.drawText(modeStrip, Qt::AlignCenter, QStringLiteral("NO NAV MODES REPORTED"));
+    }
+    else
+    {
+        const qreal lateralStart = width * (112.0 / 310.0);
+        const qreal statusStart = width * (192.0 / 310.0);
+        for (const qreal divider : {lateralStart, statusStart})
+            p.drawLine(QPointF(divider, 2), QPointF(divider, 20));
+
+        const auto drawModeColumn = [&](const QRectF& rect, const QStringList& group, const QColor& ink) {
+            const QString text = group.join(QLatin1Char(' '));
+            QFont modeFont = font;
+            if (QFontMetrics(modeFont).horizontalAdvance(text) > rect.width())
+                modeFont.setPixelSize(9);
+            p.setFont(modeFont);
+            p.setPen(ink);
+            p.drawText(rect, Qt::AlignCenter,
+                       QFontMetrics(modeFont).elidedText(text, Qt::ElideRight, rect.width()));
+        };
+        const QColor activeMode("#8ee8ad");
+        drawModeColumn(QRectF(3, 0, lateralStart - 6, 22), verticalModes, activeMode);
+        drawModeColumn(QRectF(lateralStart + 3, 0, statusStart - lateralStart - 6, 22), lateralModes, activeMode);
+        drawModeColumn(QRectF(statusStart + 3, 0, width - statusStart - 6, 22), statusModes, QColor(232, 240, 245));
+    }
+    p.restore();
+}
+
 bool GlassPfdTelemetry::operator==(const GlassPfdTelemetry& other) const
 {
     return std::tie(pitchDegrees, bankDegrees, speedKnots, usesGroundSpeed, altitudeFeet, directionDegrees,
-                    direction, groundSpeedKnots, verticalSpeedFeetPerMinute, mach)
+                    direction, groundSpeedKnots, verticalSpeedFeetPerMinute, mach, reportedNavigationModes)
         == std::tie(other.pitchDegrees, other.bankDegrees, other.speedKnots, other.usesGroundSpeed,
                     other.altitudeFeet, other.directionDegrees, other.direction, other.groundSpeedKnots,
-                    other.verticalSpeedFeetPerMinute, other.mach);
+                    other.verticalSpeedFeetPerMinute, other.mach, other.reportedNavigationModes);
 }
 
 void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPfdTelemetry telemetry, Style style)

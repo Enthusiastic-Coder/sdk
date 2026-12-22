@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QRectF>
+#include <QStringList>
 
 #include <optional>
 
@@ -10,6 +11,8 @@ class QPainter;
 
 namespace jibbs
 {
+void drawReportedNavigationModes(QPainter& painter, const QRectF& viewport, const QStringList& modes);
+
 struct GlassPfdTelemetry
 {
     enum class Direction { TrueHeading, MagneticHeading, Track };
@@ -25,6 +28,7 @@ struct GlassPfdTelemetry
     std::optional<double> verticalSpeedFeetPerMinute;
 
     std::optional<double> mach;
+    QStringList reportedNavigationModes;
 
     bool operator==(const GlassPfdTelemetry& other) const;
 };
