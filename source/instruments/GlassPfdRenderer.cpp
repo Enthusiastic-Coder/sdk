@@ -345,9 +345,8 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     font.setStretch(modernReadouts ? 100 : 90);
     p.setFont(font);
     frame(p, QRectF(10, 10, 750, 492), appearance);
-    const qreal modeSpace = airbus ? 36 : 0;
-    if (airbus)
-        drawReportedNavigationModes(p, QRectF(22, 18, 726, 36), f.reportedNavigationModes);
+    constexpr qreal modeSpace = 36;
+    drawReportedNavigationModes(p, QRectF(22, 18, 726, modeSpace), f.reportedNavigationModes);
     const QRectF horizon(204, 48 + modeSpace, 338, 338 - modeSpace);
     const QRectF speed(91, horizon.top(), 106, horizon.height());
     const QRectF altitude(549, horizon.top(), 113, horizon.height());
