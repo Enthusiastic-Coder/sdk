@@ -43,5 +43,6 @@ private:
     QElapsedTimer _refresh;
     GlassPfdTelemetry _previous;
     Style _style = Style::SR22;
+    bool _compact = false;
 };
 }

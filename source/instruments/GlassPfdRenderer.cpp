@@ -2,6 +2,7 @@
 
 #include <QFontDatabase>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygonF>
 #include <QtMath>
 
@@ -16,7 +17,7 @@ namespace
 {
 const QColor background(12, 19, 24), screen(5, 13, 18), border(60, 78, 87);
 const QColor white(236, 244, 249), muted(148, 173, 185), cyan(109, 221, 244);
-const QColor amber(255, 193, 91);
+const QColor amber(255, 193, 91), boeingGreen(149, 232, 175);
 const QColor airbusGreen(114, 245, 145), airbusYellow(255, 225, 74);
 
 struct Appearance
@@ -34,6 +35,7 @@ struct Appearance
     Airliner airliner = Airliner::None;
 
     bool isAirliner() const { return airliner != Airliner::None; }
+    bool isBoeing() const { return airliner == Airliner::Boeing; }
     bool isEmbraer() const { return airliner == Airliner::Embraer; }
     bool isAirbus() const { return airliner == Airliner::Airbus; }
 };
@@ -117,11 +119,20 @@ QPointF polar(double degrees, double radius)
     return {radius * std::sin(angle), -radius * std::cos(angle)};
 }
 
-void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankDegrees, const Appearance& appearance)
+void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankDegrees, const Appearance& appearance,
+              bool compact = false)
 {
+    const bool boeing = appearance.isBoeing();
     const QPointF c = rect.center();
     p.save();
-    p.setClipRect(rect, Qt::IntersectClip);
+    if (boeing)
+    {
+        QPainterPath window;
+        window.addRoundedRect(rect, 16, 16);
+        p.setClipPath(window, Qt::IntersectClip);
+    }
+    else
+        p.setClipRect(rect, Qt::IntersectClip);
     p.translate(c);
     p.rotate(-bankDegrees);
     constexpr double pixelsPerDegree = 4.0;
@@ -130,14 +141,14 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.fillRect(QRectF(-2000, 0, 4000, 2000), appearance.earth);
     p.setPen(QPen(white, 2.5));
     p.drawLine(QPointF(-1000, 0), QPointF(1000, 0));
-    const int pitchStep = appearance.isAirliner() ? 10 : 5;
-    const int pitchLabelSize = appearance.isAirbus() ? 20 : 15;
+    const int pitchStep = appearance.isAirliner() && (!boeing || compact) ? 10 : 5;
+    const int pitchLabelSize = appearance.isAirbus() || boeing ? 20 : 15;
     for (int pitch = -90; pitch <= 90; pitch += pitchStep)
     {
         if (pitch == 0) continue;
         const double y = -pitch * pixelsPerDegree;
-        const bool major = pitch % (2 * pitchStep) == 0;
-        const double w = major ? 34 : 18;
+        const bool major = pitch % (boeing && !compact ? 10 : 2 * pitchStep) == 0;
+        const double w = major ? (boeing ? 40 : 34) : 18;
         p.setPen(QPen(white, 1.8));
         p.drawLine(QPointF(-w, y), QPointF(w, y));
         if (major)
@@ -154,12 +165,18 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.translate(c);
     p.setPen(QPen(white, 1.8));
     const double radius = appearance.isAirliner() ? 148 : 110;
+    if (boeing)
+        p.drawArc(QRectF(-radius, -radius, 2 * radius, 2 * radius), 30 * 16, 120 * 16);
     for (int angle : {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60})
+    {
+        if (boeing && compact && angle % 30 != 0)
+            continue;
         p.drawLine(polar(angle, radius), polar(angle, radius - (angle % 30 == 0 ? 12 : 6)));
+    }
     const bool airbus = appearance.isAirbus();
     const QPointF pointer = polar(-std::remainder(bankDegrees, 360.0), radius - 15);
     p.setPen(Qt::NoPen);
-    p.setBrush(airbus ? airbusYellow : white);
+    p.setBrush(airbus ? airbusYellow : boeing ? cyan : white);
     p.drawPolygon(QPolygonF{pointer, polar(-bankDegrees - 3, radius - 27),
                             polar(-bankDegrees + 3, radius - 27)});
     const bool diamond = appearance.symbol == Appearance::Symbol::Diamond;
@@ -173,7 +190,7 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     };
     p.setPen(QPen(QColor(12, 19, 24), 7, Qt::SolidLine, Qt::RoundCap));
     wings();
-    p.setPen(QPen(airbus ? airbusYellow : diamond ? QColor(149, 239, 189) : amber,
+    p.setPen(QPen(airbus ? airbusYellow : boeing ? white : diamond ? QColor(149, 239, 189) : amber,
                   airbus ? 4 : 3, Qt::SolidLine, Qt::RoundCap));
     wings();
     if (diamond)
@@ -192,17 +209,19 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.restore();
 }
 
-void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appearance& appearance)
+void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appearance& appearance, bool compact = false)
 {
     p.save();
     p.setClipRect(rect, Qt::IntersectClip);
     const bool recessed = appearance.bezel == Appearance::Bezel::Recessed;
     const bool rectangular = appearance.bezel == Appearance::Bezel::Rectangular;
     const bool airbus = appearance.isAirbus();
-    p.fillRect(rect, recessed ? QColor(30, 48, 54) : rectangular ? QColor(41, 47, 53) : QColor(23, 38, 46));
-    const double step = speed ? appearance.speedTickKnots : 100;
+    const bool boeing = appearance.isBoeing();
+    p.fillRect(rect, boeing ? QColor(29, 38, 52) : recessed ? QColor(30, 48, 54) : rectangular ? QColor(41, 47, 53) : QColor(23, 38, 46));
+    const double tickScale = boeing && compact ? 2.0 : 1.0;
+    const double step = (speed ? appearance.speedTickKnots : 100) * tickScale;
     const double cy = rect.center().y();
-    const double spacing = speed ? appearance.speedTickSpacing : 30;
+    const double spacing = (speed ? appearance.speedTickSpacing : 30) * tickScale;
     const double base = std::floor(value / step) * step;
     const int tickCount = std::max(6, qCeil(rect.height() / (2 * spacing)) + 1);
     for (int i = -tickCount; i <= tickCount; ++i)
@@ -210,8 +229,10 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
         const double mark = base + i * step;
         if (speed && mark < 0) continue;
         const double y = cy - (mark - value) * spacing / step;
+        if (boeing && (y < rect.top() - 12 || y > rect.bottom() + 12))
+            continue;
         const double x = speed ? rect.right() : rect.left();
-        p.setPen(QPen(airbus ? white : muted, 1.5));
+        p.setPen(QPen(airbus || boeing ? white : muted, boeing ? 2 : 1.5));
         const bool major = appearance.isAirliner()
             ? std::fmod(mark, speed ? 20.0 : 200.0) == 0
             : !speed || step >= 10 || std::fmod(mark, 10.0) == 0;
@@ -219,14 +240,14 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
         p.drawLine(QPointF(x, y), QPointF(x + (speed ? -tickLength : tickLength), y));
         if (major)
             label(p, QRectF(rect.x() + (speed ? 0 : 9), y - 12, rect.width() - 9, 24),
-                  number(mark), (airbus || appearance.isEmbraer()) ? 20 : speed ? 19 : 18);
+                  number(mark), (airbus || boeing || appearance.isEmbraer()) ? 20 : speed ? 19 : 18);
     }
-    const qreal windowHalfHeight = airbus ? 27 : 23;
+    const qreal windowHalfHeight = airbus || boeing ? 27 : 23;
     const QRectF readout(rect.x() + 2, cy - windowHalfHeight, rect.width() - 4, 2 * windowHalfHeight);
     const QColor windowOutline = airbus ? airbusYellow
         : ((rectangular || appearance.airliner == Appearance::Airliner::Boeing) ? white : cyan);
     p.setPen(QPen(windowOutline, airbus ? 3 : 2));
-    p.setBrush(airbus ? QColor(Qt::black) : background);
+    p.setBrush(airbus || boeing ? QColor(Qt::black) : background);
     if (recessed || airbus)
     {
         const qreal notch = airbus ? 13 : 9;
@@ -250,6 +271,8 @@ void tape(QPainter& p, const QRectF& rect, double value, bool speed, const Appea
         p.drawRoundedRect(readout, 4, 4);
     if (airbus)
         label(p, readout.translated(speed ? -4 : 4, 0), number(value), speed ? 34 : 30, airbusGreen);
+    else if (boeing)
+        label(p, readout.translated(speed ? -4 : 4, 0), number(value), speed ? 39 : 33);
     else
         label(p, readout, number(value), appearance.isEmbraer() ? 30 : speed ? 29 : 25, white);
     p.restore();
@@ -282,7 +305,6 @@ void compass(QPainter& p, const QPointF& c, double radius, double heading)
     p.drawPolygon(QPolygonF{c + QPointF(0, -radius + 8), c + QPointF(-5, -radius - 2), c + QPointF(5, -radius - 2)});
 }
 
-// Boeing-inspired geometry; all indications use the same tracked telemetry.
 void airbusHeadingScale(QPainter& p, const QRectF& rect, double heading)
 {
     p.save();
@@ -311,12 +333,13 @@ void airbusHeadingScale(QPainter& p, const QRectF& rect, double heading)
     p.restore();
 }
 
-void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance)
+void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance, bool compact)
 {
+    const bool boeing = appearance.isBoeing();
     const bool embraer = appearance.isEmbraer();
     const bool airbus = appearance.isAirbus();
     const bool modernReadouts = embraer || airbus;
-    const QColor& sourceColour = modernReadouts ? cyan : white;
+    const QColor& sourceColour = modernReadouts || boeing ? cyan : white;
     QFont font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
     font.setStretch(modernReadouts ? 100 : 90);
     p.setFont(font);
@@ -325,21 +348,21 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     const QRectF speed(91, 48, 106, 338), altitude(549, 48, 113, 338);
     const QString na = QStringLiteral("N/A");
     Appearance a = appearance;
-    if (appearance.airliner == Appearance::Airliner::Boeing)
+    if (boeing)
     {
-        a.sky = QColor(35, 103, 166);
-        a.earth = QColor(118, 76, 43);
+        a.sky = QColor(32, 99, 177);
+        a.earth = QColor(132, 80, 36);
         a.bezel = Appearance::Bezel::Recessed; // pointed tape windows
     }
-    label(p, QRectF(204, 19, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), modernReadouts ? 19 : 15, modernReadouts ? white : muted);
-    label(p, QRectF(91, 19, 106, 25), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), modernReadouts ? 20 : 16, sourceColour);
-    label(p, QRectF(549, 19, 113, 25), QStringLiteral("ALT FT"), modernReadouts ? 20 : 16, sourceColour);
+    label(p, QRectF(204, 19, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), modernReadouts || boeing ? 19 : 15, modernReadouts || boeing ? white : muted);
+    label(p, QRectF(91, 19, 106, 25), f.usesGroundSpeed ? QStringLiteral("GS KT") : QStringLiteral("IAS KT"), modernReadouts || boeing ? 20 : 16, sourceColour);
+    label(p, QRectF(549, 19, 113, 25), QStringLiteral("ALT FT"), modernReadouts || boeing ? 20 : 16, sourceColour);
     if (f.pitchDegrees && f.bankDegrees)
-        attitude(p, horizon, *f.pitchDegrees, *f.bankDegrees, a);
+        attitude(p, horizon, *f.pitchDegrees, *f.bankDegrees, a, compact);
     else label(p, horizon, QStringLiteral("ATT N/A"), 24, amber);
-    if (f.speedKnots) tape(p, speed, *f.speedKnots, true, a);
+    if (f.speedKnots) tape(p, speed, *f.speedKnots, true, a, compact);
     else label(p, speed, na, 20, amber);
-    if (f.altitudeFeet) tape(p, altitude, *f.altitudeFeet, false, a);
+    if (f.altitudeFeet) tape(p, altitude, *f.altitudeFeet, false, a, compact);
     else label(p, altitude, na, 20, amber);
 
     const QRectF vs(669, 48, 69, 338);
@@ -350,13 +373,18 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     };
     const QColor vsBackground = embraer ? QColor(23, 41, 50) : QColor(32, 39, 44);
     p.fillRect(vs, vsBackground);
+    if (boeing)
+    {
+        p.setPen(QPen(white, 1.5));
+        p.drawLine(QPointF(671, yFor(6000)), QPointF(671, yFor(-6000)));
+    }
     if (f.verticalSpeedFeetPerMinute)
     {
         const double y = yFor(*f.verticalSpeedFeetPerMinute);
-        if (embraer)
+        if (embraer || boeing)
         {
             p.setPen(Qt::NoPen);
-            p.setBrush(cyan);
+            p.setBrush(boeing ? boeingGreen : cyan);
             p.drawPolygon(QPolygonF{QPointF(709, y), QPointF(729, y - 7), QPointF(729, y + 7)});
         }
         else
@@ -369,7 +397,11 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     {
         const double y = yFor(rate);
         p.setPen(QPen(white, 1.5));
+        if (boeing && compact && std::abs(rate) == 1000)
+            continue;
         p.drawLine(QPointF(671, y), QPointF(680, y));
+        if (boeing && compact)
+            continue;
         const QRectF tickLabel = airbus ? QRectF(682, y - 11, 24, 22) : QRectF(682, y - 9, 24, 18);
         p.fillRect(tickLabel, vsBackground);
         label(p, tickLabel, QString::number(std::abs(rate)/1000), airbus ? 19 : 14);
@@ -378,7 +410,7 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     {
         const double rate = *f.verticalSpeedFeetPerMinute;
         label(p, QRectF(550, 394, 188, 25), (rate > 0 ? QStringLiteral("+") : QString()) + number(rate) + QStringLiteral(" FPM"),
-              airbus ? 21 : 17, airbus ? airbusGreen : white);
+              boeing ? 23 : airbus ? 21 : 17, boeing ? boeingGreen : airbus ? airbusGreen : white);
     }
     else label(p, QRectF(550, 394, 188, 25), QStringLiteral("VS N/A"), 17, amber);
     label(p, QRectF(669, 19, 69, 25), QStringLiteral("VS"), modernReadouts ? 20 : 15, sourceColour);
@@ -403,40 +435,41 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
             p.setPen(QPen(white, 1.5));
             p.setBrush(Qt::NoBrush);
             p.drawArc(QRectF(c.x()-r,c.y()-r,2*r,2*r), 45*16, 90*16);
-            for (int b = 0; b < 360; b += 5)
+            for (int b = 0; b < 360; b += boeing && compact ? 10 : 5)
             {
                 const double rel = std::remainder(b-heading, 360.0);
                 if (std::abs(rel) > 45) continue;
                 p.setPen(QPen(white, 1.5));
                 p.drawLine(c+polar(rel,r), c+polar(rel,r-(b%10==0?10:5)));
-                if (b%10==0)
+                if (b % (boeing && compact ? 20 : 10) == 0)
                 {
                     const QPointF pt = c+polar(rel,r-23);
-                    label(p, QRectF(pt.x()-15,pt.y()-9,30,18), QString::number(b/10), 15);
+                    label(p, boeing ? QRectF(pt.x()-16,pt.y()-11,32,22) : QRectF(pt.x()-15,pt.y()-9,30,18),
+                          boeing && b == 0 ? QStringLiteral("N") : QString::number(b/10), boeing ? 20 : 15);
                 }
             }
-            p.setPen(QPen(white, 2));
+            p.setPen(QPen(boeing ? cyan : white, boeing ? 3 : 2));
             p.drawLine(QPointF(373, 414), QPointF(373, 425));
             p.restore();
         }
     }
     label(p, QRectF(204, 389, 338, 25), source + QStringLiteral(" ") + (f.directionDegrees ? bearing(*f.directionDegrees) + QChar(0x00b0) : na),
-          modernReadouts ? 23 : 19, sourceColour);
-    if (airbus && f.mach)
+          modernReadouts || boeing ? 23 : 19, sourceColour);
+    if ((airbus || boeing) && f.mach)
     {
         const QString mach = *f.mach == 0 ? QStringLiteral("<0.001") : QString::number(*f.mach, 'f', 3);
-        label(p, QRectF(25, 410, 174, 26), QStringLiteral("MACH %1").arg(mach), 22, airbusGreen);
+        label(p, QRectF(25, 410, 174, 26), QStringLiteral("MACH %1").arg(mach), 22, boeing ? boeingGreen : airbusGreen);
     }
     else if (!airbus && (f.mach || !embraer))
         label(p, QRectF(25, 410, 174, 26), f.mach ? QStringLiteral("MACH %1").arg(*f.mach,0,'f',2) : QStringLiteral("MACH N/A"), embraer ? 22 : 18);
-    label(p, QRectF(25, 441, 174, 26), f.groundSpeedKnots ? QStringLiteral("GS %1 KT").arg(number(*f.groundSpeedKnots)) : QStringLiteral("GS N/A"), modernReadouts ? 21 : 17);
+    label(p, QRectF(25, 441, 174, 26), f.groundSpeedKnots ? QStringLiteral("GS %1 KT").arg(number(*f.groundSpeedKnots)) : QStringLiteral("GS N/A"), modernReadouts || boeing ? 21 : 17);
 }
 
-void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance)
+void primary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& appearance, bool compact)
 {
     if (appearance.isAirliner())
     {
-        airlinerPrimary(p, f, appearance);
+        airlinerPrimary(p, f, appearance, compact);
         return;
     }
     static const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -521,7 +554,7 @@ void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPf
     };
     if (telemetry.mach && *telemetry.mach <= 0)
         telemetry.mach.reset();
-    quantize(telemetry.mach, style == Style::Airbus ? 1000 : 100);
+    quantize(telemetry.mach, style == Style::Airbus || style == Style::Boeing ? 1000 : 100);
     quantize(telemetry.pitchDegrees, 10);
     quantize(telemetry.bankDegrees, 10);
     quantize(telemetry.speedKnots, 10);
@@ -541,13 +574,15 @@ void GlassPfdRenderer::render(QPainter& painter, const QRectF& viewport, GlassPf
     if (_frame.isNull())
         return;
     constexpr qint64 refreshIntervalNs = (1'000'000'000LL + 30 - 1) / 30;
+    const bool compact = style == Style::Boeing && viewport.width() < 240;
     if (!_refresh.isValid() || style != _style
-        || (!(telemetry == _previous) && _refresh.nsecsElapsed() >= refreshIntervalNs))
+        || ((compact != _compact || !(telemetry == _previous)) && _refresh.nsecsElapsed() >= refreshIntervalNs))
     {
         _frame.fill(background);
         QPainter buffer(&_frame);
         buffer.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-        primary(buffer, telemetry, appearanceFor(style));
+        primary(buffer, telemetry, appearanceFor(style), compact);
+        _compact = compact;
         _previous = telemetry;
         _style = style;
         _refresh.start();
