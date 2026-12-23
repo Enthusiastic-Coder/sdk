@@ -51,6 +51,14 @@ void OpenGLFontRenderer::renderText(int x, int y, const QString& str)
     _fontMesh.render(_r);
 }
 
+void OpenGLFontRenderer::renderText(int x, int y, const QString& str, OpenGLFontDrawStatistics& statistics)
+{
+    _fontMesh.resetIndex();
+    _fontMesh.add(x, y, str, statistics);
+    _fontMesh.render(_r);
+    ++statistics.draws;
+}
+
 void OpenGLFontRenderer::renderText(int x, int y, const std::vector<QString> &lines)
 {
     _fontMesh.resetIndex();

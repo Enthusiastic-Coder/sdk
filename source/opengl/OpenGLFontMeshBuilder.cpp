@@ -27,6 +27,18 @@ void OpenGLFontMeshBuilder::resetIndex()
 
 void OpenGLFontMeshBuilder::add(int x, int y, const QString& str, bool bHorizontal)
 {
+    addText<false>(x, y, str, bHorizontal, nullptr);
+}
+
+void OpenGLFontMeshBuilder::add(int x, int y, const QString& str, OpenGLFontDrawStatistics& statistics)
+{
+    addText<true>(x, y, str, true, &statistics);
+}
+
+template<bool Measure>
+void OpenGLFontMeshBuilder::addText(int x, int y, const QString& str, bool bHorizontal,
+                                    OpenGLFontDrawStatistics* statistics)
+{
     const int len = str.length();
     for( int i =0; i < len; ++i)
     {
@@ -39,7 +51,7 @@ void OpenGLFontMeshBuilder::add(int x, int y, const QString& str, bool bHorizont
             y += sz.height;
     }
 
-    updateBuffers();
+    updateBuffers<Measure>(statistics);
 }
 
 void OpenGLFontMeshBuilder::add(int x, int y, const std::vector<QString> &lines)
@@ -62,10 +74,11 @@ void OpenGLFontMeshBuilder::add(int x, int y, const std::vector<QString> &lines)
         y -= height;
     }
 
-    updateBuffers();
+    updateBuffers<false>(nullptr);
 }
 
-void OpenGLFontMeshBuilder::updateBuffers()
+template<bool Measure>
+void OpenGLFontMeshBuilder::updateBuffers(OpenGLFontDrawStatistics* statistics)
 {
     _vertexBuffer.bind();
     if( _vertexBuffer.size() < _meshData.vertexBufferSize())
@@ -77,6 +90,21 @@ void OpenGLFontMeshBuilder::updateBuffers()
     {
         _meshData.bufferVertex(_vertexBuffer);
         _meshData.bufferTexture(_textureBuffer);
+    }
+    if constexpr (Measure)
+    {
+        // The existing helpers upload the full retained vectors, including any unused tail.
+        if (_vertexBuffer.isCreated())
+        {
+            ++statistics->sizeQueries;
+            ++statistics->positionUploads;
+            statistics->positionBytes += _meshData.vertexBufferSize();
+        }
+        if (_textureBuffer.isCreated())
+        {
+            ++statistics->uvUploads;
+            statistics->uvBytes += _meshData.textureSize() * sizeof(std::pair<float, float>);
+        }
     }
 }
 

@@ -18,6 +18,7 @@ public:
 
     void bindMatrices();
     void renderText(int x, int y, const QString &str);
+    void renderText(int x, int y, const QString& str, OpenGLFontDrawStatistics& statistics);
     void renderText( int x, int y, const std::vector<QString>& lines);
     void endRender();
 
