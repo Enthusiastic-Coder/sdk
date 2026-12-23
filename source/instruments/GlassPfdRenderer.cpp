@@ -120,20 +120,93 @@ QPointF polar(double degrees, double radius)
     return {radius * std::sin(angle), -radius * std::cos(angle)};
 }
 
+void boeingAttitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankDegrees, bool compact)
+{
+    p.save();
+    QPainterPath window;
+    window.addRoundedRect(rect, 29, 29);
+    p.setClipPath(window, Qt::IntersectClip);
+    p.fillRect(rect, QColor(48, 100, 192));
+    p.translate(rect.center());
+
+    constexpr qreal pixelsPerDegree = 4.0;
+    const qreal pitchOffset = std::clamp(pitchDegrees, -90.0, 90.0) * pixelsPerDegree;
+    const qreal visibleRadius = std::hypot(rect.width(), rect.height()) / 2;
+    const qreal backdrop = visibleRadius + std::abs(pitchOffset) + 2;
+    p.save();
+    p.rotate(-bankDegrees);
+    p.translate(0, pitchOffset);
+    p.fillRect(QRectF(-backdrop, 0, 2 * backdrop, backdrop), QColor(116, 75, 30));
+    p.setPen(QPen(white, 2.8));
+    p.drawLine(QPointF(-backdrop, 0), QPointF(backdrop, 0));
+
+    const int pitchStep = compact ? 10 : 5;
+    const qreal labelMargin = 13;
+    for (int pitch = -90; pitch <= 90; pitch += pitchStep)
+    {
+        const qreal y = -pitch * pixelsPerDegree;
+        if (pitch == 0 || std::abs(y + pitchOffset) > visibleRadius + labelMargin)
+            continue;
+        const bool major = pitch % 10 == 0;
+        const qreal halfWidth = pitch % 20 == 0 ? 65 : major ? 48 : 25;
+        p.setPen(QPen(white, major ? 2.5 : 1.7));
+        p.drawLine(QPointF(-halfWidth, y), QPointF(halfWidth, y));
+        if (major && (!compact || pitch % 20 == 0))
+        {
+            const QString degrees = QString::number(std::abs(pitch));
+            label(p, QRectF(-halfWidth - 36, y - labelMargin, 32, 2 * labelMargin), degrees, 22);
+            label(p, QRectF(halfWidth + 4, y - labelMargin, 32, 2 * labelMargin), degrees, 22);
+        }
+    }
+    p.restore();
+
+    const qreal radius = rect.height() / 2 - 8;
+    p.setPen(QPen(QColor(224, 237, 247, 145), 1.4));
+    p.drawArc(QRectF(-radius, -radius, 2 * radius, 2 * radius), 28 * 16, 124 * 16);
+    p.setPen(QPen(white, 2.3));
+    for (int angle : {-60, -45, -30, -20, -10, 10, 20, 30, 45, 60})
+    {
+        if (compact && angle % 30 != 0 && std::abs(angle) != 10)
+            continue;
+        p.drawLine(polar(angle, radius), polar(angle, radius - (angle % 30 == 0 ? 13 : 7)));
+    }
+    const QPointF zero[] = {{-7, -radius + 1}, {7, -radius + 1}, {0, -radius + 10}};
+    p.setPen(Qt::NoPen);
+    p.setBrush(white);
+    p.drawPolygon(zero, 3);
+
+    p.save();
+    p.rotate(-std::remainder(bankDegrees, 360.0));
+    const QPointF pointer[] = {{0, -radius + 14}, {-8, -radius + 29}, {8, -radius + 29}};
+    p.setPen(QPen(QColor(12, 19, 24), 1.8));
+    p.setBrush(amber);
+    p.drawPolygon(pointer, 3);
+    p.restore();
+
+    // The fixed reference stays level while the background, ladder and roll pointer move.
+    p.setPen(QPen(white, 2.6, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+    p.setBrush(QColor(7, 11, 15));
+    for (const int side : {-1, 1})
+    {
+        const QPointF wing[] = {{side * 129.0, -5}, {side * 57.0, -5}, {side * 57.0, 16},
+                                {side * 66.0, 16}, {side * 66.0, 4}, {side * 129.0, 4}};
+        p.drawPolygon(wing, 6);
+    }
+    p.drawRect(QRectF(-5, -5, 10, 10));
+    p.restore();
+}
+
 void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankDegrees, const Appearance& appearance,
               bool compact = false)
 {
-    const bool boeing = appearance.isBoeing();
+    if (appearance.isBoeing())
+    {
+        boeingAttitude(p, rect, pitchDegrees, bankDegrees, compact);
+        return;
+    }
     const QPointF c = rect.center();
     p.save();
-    if (boeing)
-    {
-        QPainterPath window;
-        window.addRoundedRect(rect, 16, 16);
-        p.setClipPath(window, Qt::IntersectClip);
-    }
-    else
-        p.setClipRect(rect, Qt::IntersectClip);
+    p.setClipRect(rect, Qt::IntersectClip);
     p.translate(c);
     p.rotate(-bankDegrees);
     constexpr double pixelsPerDegree = 4.0;
@@ -142,14 +215,14 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.fillRect(QRectF(-2000, 0, 4000, 2000), appearance.earth);
     p.setPen(QPen(white, 2.5));
     p.drawLine(QPointF(-1000, 0), QPointF(1000, 0));
-    const int pitchStep = appearance.isAirliner() && (!boeing || compact) ? 10 : 5;
-    const int pitchLabelSize = appearance.isAirbus() || boeing ? 20 : 15;
+    const int pitchStep = appearance.isAirliner() ? 10 : 5;
+    const int pitchLabelSize = appearance.isAirbus() ? 20 : 15;
     for (int pitch = -90; pitch <= 90; pitch += pitchStep)
     {
         if (pitch == 0) continue;
         const double y = -pitch * pixelsPerDegree;
-        const bool major = pitch % (boeing && !compact ? 10 : 2 * pitchStep) == 0;
-        const double w = major ? (boeing ? 40 : 34) : 18;
+        const bool major = pitch % (2 * pitchStep) == 0;
+        const double w = major ? 34 : 18;
         p.setPen(QPen(white, 1.8));
         p.drawLine(QPointF(-w, y), QPointF(w, y));
         if (major)
@@ -166,18 +239,12 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     p.translate(c);
     p.setPen(QPen(white, 1.8));
     const double radius = appearance.isAirliner() ? 148 : 110;
-    if (boeing)
-        p.drawArc(QRectF(-radius, -radius, 2 * radius, 2 * radius), 30 * 16, 120 * 16);
     for (int angle : {-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60})
-    {
-        if (boeing && compact && angle % 30 != 0)
-            continue;
         p.drawLine(polar(angle, radius), polar(angle, radius - (angle % 30 == 0 ? 12 : 6)));
-    }
     const bool airbus = appearance.isAirbus();
     const QPointF pointer = polar(-std::remainder(bankDegrees, 360.0), radius - 15);
     p.setPen(Qt::NoPen);
-    p.setBrush(airbus ? airbusYellow : boeing ? cyan : white);
+    p.setBrush(airbus ? airbusYellow : white);
     p.drawPolygon(QPolygonF{pointer, polar(-bankDegrees - 3, radius - 27),
                             polar(-bankDegrees + 3, radius - 27)});
     const bool diamond = appearance.symbol == Appearance::Symbol::Diamond;
@@ -191,7 +258,7 @@ void attitude(QPainter& p, const QRectF& rect, double pitchDegrees, double bankD
     };
     p.setPen(QPen(QColor(12, 19, 24), 7, Qt::SolidLine, Qt::RoundCap));
     wings();
-    p.setPen(QPen(airbus ? airbusYellow : boeing ? white : diamond ? QColor(149, 239, 189) : amber,
+    p.setPen(QPen(airbus ? airbusYellow : diamond ? QColor(149, 239, 189) : amber,
                   airbus ? 4 : 3, Qt::SolidLine, Qt::RoundCap));
     wings();
     if (diamond)
@@ -354,8 +421,6 @@ void airlinerPrimary(QPainter& p, const GlassPfdTelemetry& f, const Appearance& 
     Appearance a = appearance;
     if (boeing)
     {
-        a.sky = QColor(32, 99, 177);
-        a.earth = QColor(132, 80, 36);
         a.bezel = Appearance::Bezel::Recessed; // pointed tape windows
     }
     label(p, QRectF(204, 19 + modeSpace, 338, 25), QStringLiteral("ESTIMATED ATTITUDE"), modernReadouts || boeing ? 19 : 15, modernReadouts || boeing ? white : muted);
