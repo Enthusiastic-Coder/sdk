@@ -27,6 +27,11 @@ public:
         _p->draw(program, _idx);
     }
 
+    void draw(OpenGLShaderProgram& program, IndexedMeshDrawStatistics& statistics) const
+    {
+        _p->draw(program, _idx, statistics);
+    }
+
     void setTex(GLuint idx) { _idx = idx; }
 private:
     std::shared_ptr<SubScene> _p;

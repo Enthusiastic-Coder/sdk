@@ -126,7 +126,8 @@ void SubScene::setPivotHandler(std::function<void(OpenGLMatrixStack &, pivotData
     _pivot = handler;
 }
 
-void SubScene::draw(OpenGLShaderProgram &program, GLuint texId)
+template<bool Measure>
+void SubScene::drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshDrawStatistics* statistics)
 {
     //attribute vec3 vertex
     const int vertex = program.getAttribLocation("vertex");
@@ -143,6 +144,8 @@ void SubScene::draw(OpenGLShaderProgram &program, GLuint texId)
     {
         glActiveTexture(GL_TEXTURE0+0);
         glBindTexture(GL_TEXTURE_2D, texId);
+        if constexpr (Measure)
+            ++statistics->textureBinds;
 
         int texture0 = program.getUniformLocation("texture0");
         glUniform1i(texture0,0);
@@ -181,7 +184,14 @@ void SubScene::draw(OpenGLShaderProgram &program, GLuint texId)
     }
 
     _indexBuffer.bind();
-    glDrawElements(GL_TRIANGLES,_indexBuffer.size()/sizeof(unsigned short) ,GL_UNSIGNED_SHORT,0);
+    const auto indexBytes = _indexBuffer.size();
+    glDrawElements(GL_TRIANGLES, indexBytes / sizeof(unsigned short), GL_UNSIGNED_SHORT, 0);
+    if constexpr (Measure)
+    {
+        ++statistics->calls;
+        if (indexBytes > 0)
+            statistics->triangles += indexBytes / sizeof(unsigned short) / 3;
+    }
 
     if(vertex >= 0)    glDisableVertexAttribArray(vertex);
     if(normal >= 0)    glDisableVertexAttribArray(normal);
@@ -191,4 +201,15 @@ void SubScene::draw(OpenGLShaderProgram &program, GLuint texId)
 
     _vertexBuffer.release();
     _indexBuffer.release();
+}
+
+
+void SubScene::draw(OpenGLShaderProgram& program, GLuint texId)
+{
+    drawImpl<false>(program, texId, nullptr);
+}
+
+void SubScene::draw(OpenGLShaderProgram& program, GLuint texId, IndexedMeshDrawStatistics& statistics)
+{
+    drawImpl<true>(program, texId, &statistics);
 }

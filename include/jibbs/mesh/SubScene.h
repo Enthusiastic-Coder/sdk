@@ -8,6 +8,7 @@
 #include <QOpenGLFunctions>
 #include <QOpenGLBuffer>
 
+#include <cstdint>
 #include <vector>
 #include <functional>
 
@@ -15,12 +16,20 @@
 #include "pivotData.h"
 
 
+struct IndexedMeshDrawStatistics
+{
+    std::uint64_t calls = 0;
+    std::uint64_t triangles = 0;
+    std::uint64_t textureBinds = 0;
+};
+
 class SubScene : private QOpenGLFunctions
 {
 public:
     SubScene(std::string name, std::shared_ptr<std::vector<vertexData> > &vd, std::shared_ptr<std::vector<unsigned short> > &id, QString tex);
 
     void draw(OpenGLShaderProgram &program, GLuint texId);
+    void draw(OpenGLShaderProgram &program, GLuint texId, IndexedMeshDrawStatistics& statistics);
     const std::string& name() const;
 
     bool isWheel() const;
@@ -40,6 +49,9 @@ public:
     void finalise();
 
 private:
+    template<bool Measure>
+    void drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshDrawStatistics* statistics);
+
     std::string _name;
     QOpenGLBuffer _vertexBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     QOpenGLBuffer _indexBuffer = QOpenGLBuffer(QOpenGLBuffer::IndexBuffer);
