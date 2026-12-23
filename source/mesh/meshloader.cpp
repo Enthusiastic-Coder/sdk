@@ -55,6 +55,7 @@ void meshLoader::load(const QString& filename, const QString& skin, const QStrin
     if( idx != -1)
         _baseFolder = filename.mid(0, idx );
 
+    _scenePrepared = false;
     _scene = _meshManager->getSceneIfExist(filename);
 
     if( _scene)
@@ -90,6 +91,8 @@ void meshLoader::prepareSkin()
         return;
     }
 
+    // Called by the existing completion signal or the already-loaded scene callback.
+    _scenePrepared = !_scene->getMeshes().empty();
     _openglRealiser = [this] {realiseOpenglTextures();};
 }
 

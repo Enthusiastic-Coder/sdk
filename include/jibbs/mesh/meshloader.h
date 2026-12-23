@@ -47,6 +47,8 @@ public:
     const std::vector<subMesh> &getMeshes() const;
     void addPivot(const QString& name, std::function<void(OpenGLMatrixStack &, pivotData&)> handler);
 
+    // Available on the loader's thread after import completes. Never realises OpenGL resources.
+    const sceneLoader* preparedScene() const { return _scenePrepared ? _scene.get() : nullptr; }
     bool InFrustum(const Frustum& f) const;
     float getCG() const;
     const BoundingBox& getBoundingBox() const;
@@ -82,6 +84,7 @@ private:
     std::function<void()> _unextractor = nullptr;
 
     std::shared_ptr<sceneLoader> _scene;
+    bool _scenePrepared = false;
     std::shared_ptr<QtTextureManager> _texManager;
     std::shared_ptr<AssimpMeshManager> _meshManager;
     std::unordered_map<QString,std::shared_ptr<QOpenGLTexture>> _texturesUsed;
