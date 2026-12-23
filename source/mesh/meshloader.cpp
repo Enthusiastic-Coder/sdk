@@ -171,11 +171,14 @@ void meshLoader::realiseOpenglTextures()
 
 void meshLoader:: draw(OpenGLShaderProgram &program) const
 {
-    if( _openglRealiser )
-        _openglRealiser();
-
-    for( auto& mesh : _meshes)
+    for (const auto& mesh : getMeshes())
         mesh.draw(program);
+}
+
+void meshLoader::draw(OpenGLShaderProgram& program, IndexedMeshDrawStatistics& stats) const
+{
+    for (const auto& mesh : getMeshes())
+        mesh.draw(program, stats);
 }
 
 const std::vector<subMesh> &meshLoader::getMeshes() const

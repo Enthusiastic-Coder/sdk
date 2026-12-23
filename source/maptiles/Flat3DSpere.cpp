@@ -4,6 +4,8 @@
 #include <jibbs/maptiles/Flat3DSpere.h>
 #include <jibbs/maptiles/TileHelpers.h>
 
+#include <chrono>
+
 #include <QString>
 #include <QDebug>
 
@@ -121,6 +123,24 @@ Flat3DSphere::Flat3DSphere()
 
 void Flat3DSphere::render(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView)
 {
+    renderImpl<false>(g, dayLight, tileFocalPixels, cockpitView, nullptr);
+}
+
+void Flat3DSphere::render(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView,
+                          TerrainDrawStatistics& stats)
+{
+    renderImpl<true>(g, dayLight, tileFocalPixels, cockpitView, &stats);
+}
+
+template<bool Measure>
+void Flat3DSphere::renderImpl(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView,
+                              TerrainDrawStatistics* stats)
+{
+    const auto now = [] {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    std::int64_t start;
     if (_tileMapActive && (_tileFocalPixels != tileFocalPixels || _cockpitView != cockpitView))
     {
         _tileFocalPixels = tileFocalPixels;
@@ -130,18 +150,36 @@ void Flat3DSphere::render(const GPSLocation& g, bool dayLight, float tileFocalPi
 
     if(_bDirty)
     {
+        if constexpr (Measure)
+        {
+            start = now();
+            ++stats->rebuilds;
+        }
         _bDirty = false;
         if( _tileMapActive)
-            BuildOpenStreetMapTile(g);
+            BuildOpenStreetMapTile<Measure>(g, stats);
         else
-            BuildGroundTile(g);
+            BuildGroundTile<Measure>(g, stats);
+        if constexpr (Measure)
+            stats->rebuildNs += now() - start;
+    }
+
+    if constexpr (Measure)
+        start = now();
+    consumeUnrealisedTextures<Measure>(stats);
+    if constexpr (Measure)
+    {
+        const auto textureReadyAt = now();
+        stats->textureRealisationNs += textureReadyAt - start;
+        start = textureReadyAt;
     }
 
     if( _tileMapActive)
-        renderMap(g._height);
-
+        renderMap<Measure>(g._height, stats);
     else
-        renderTextures(g._height,dayLight);
+        renderTextures<Measure>(g._height, dayLight, stats);
+    if constexpr (Measure)
+        stats->submissionNs += now() - start;
 }
 
 void Flat3DSphere::setDirty()
@@ -212,7 +250,8 @@ void Flat3DSphere::releaseAllTextures()
     }
 }
 
-void Flat3DSphere::consumeUnrealisedTextures()
+template<bool Measure>
+void Flat3DSphere::consumeUnrealisedTextures(TerrainDrawStatistics* stats)
 {
     auto minification = _tileMapActive? QOpenGLTexture::Linear:_minification;
     auto magnification = _tileMapActive ? QOpenGLTexture::Linear:_magnification;
@@ -243,27 +282,43 @@ void Flat3DSphere::consumeUnrealisedTextures()
             toDelete.push_back(it->first);
 
             if( tr.showZoom)
+            {
+                if constexpr (Measure)
+                    ++stats->placeholderLookups;
                 it->second.tex = _textureCacheManager.getTexture(tr.getImage());
+            }
             else
             {
                 it->second.tex = std::make_shared<QOpenGLTexture>(tr.getImage(), _tileMapActive
                     ? QOpenGLTexture::DontGenerateMipMaps : QOpenGLTexture::GenerateMipMaps);
                 it->second.hasImagery = true;
                 ++texturesUploaded;
+                if constexpr (Measure)
+                    ++stats->textureCreates;
             }
         }
 
         else if( state == TileRetrieve::downloadState::downloadedUnavailable)
         {
             toDelete.push_back(it->first);
+            if constexpr (Measure)
+                ++stats->placeholderLookups;
             it->second.tex = _textureCacheManager.getTexture(getTileImage("Unavailable"));
         }
 
         else if( tr.level == 0 && state == TileRetrieve::downloadState::downloading)
+        {
+            if constexpr (Measure)
+                ++stats->placeholderLookups;
             it->second.tex = _textureCacheManager.getTexture(getTileImage("Loading", Qt::darkGray, 12));
+        }
 
         else if( state == TileRetrieve::downloadState::failed)
+        {
+            if constexpr (Measure)
+                ++stats->placeholderLookups;
             it->second.tex = _textureCacheManager.getTexture(getTileImage("Failed"));
+        }
 
         if( it->second.tex)
             it->second.tex->setMinMagFilters(minification, magnification);
@@ -421,7 +476,8 @@ void Flat3DSphere::requestZoomTile(int zoom, const QString& tileId, QColor color
     tr.items.push_back(item);
     _unrealisedTextures[tileId] = tr;
 }
-void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
+template<bool Measure>
+void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g, TerrainDrawStatistics* stats)
 {
 #ifdef Q_OS_WIN
     qDebug() << Q_FUNC_INFO;
@@ -505,7 +561,7 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
     setTileHeightFactor(12, g._height /4000 + 1.0, 4);
     setTileHeightFactor(10, g._height /2000 + 1.0, 5);
 
-    auto addPts = [g,depthFactor](Tile& t, const GPSLocation& tL, const GPSLocation& tR, const GPSLocation& bL, const GPSLocation& bR, float offSetY) {
+    auto addPts = [g,depthFactor, stats](Tile& t, const GPSLocation& tL, const GPSLocation& tR, const GPSLocation& bL, const GPSLocation& bR, float offSetY) {
 
         t.addGPSPoint(g, bL, offSetY * depthFactor);
         t.addGPSPoint(g, bR, offSetY * depthFactor);
@@ -516,9 +572,15 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
         t.addGPSPoint(g, tL, offSetY * depthFactor);
 
         t.createBuffers();
+        if constexpr (Measure)
+        {
+            ++stats->tileAllocations;
+            stats->positionBytes += t.getVertices().vertexBufferSize();
+            stats->uvBytes += t.getVertices().textureSize() * sizeof(std::pair<float, float>);
+        }
     };
 
-    auto editPts = [g,depthFactor](Tile& t, const GPSLocation& tL, const GPSLocation& tR, const GPSLocation& bL, const GPSLocation& bR, float offSetY) {
+    auto editPts = [g,depthFactor, stats](Tile& t, const GPSLocation& tL, const GPSLocation& tR, const GPSLocation& bL, const GPSLocation& bR, float offSetY) {
 
         t.editGPSPoint(0, g, bL, offSetY * depthFactor);
         t.editGPSPoint(1, g, bR, offSetY * depthFactor);
@@ -529,6 +591,12 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
         t.editGPSPoint(5, g, tL, offSetY * depthFactor);
 
         t.updateBuffers();
+        if constexpr (Measure)
+        {
+            ++stats->tileReuses;
+            stats->positionBytes += t.getVertices().vertexBufferSize();
+            stats->uvBytes += t.getVertices().textureSize() * sizeof(std::pair<float, float>);
+        }
     };
 
     bool bFirst = true;
@@ -650,7 +718,8 @@ void Flat3DSphere::BuildOpenStreetMapTile(const GPSLocation &g)
     }
 }
 
-void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
+template<bool Measure>
+void Flat3DSphere::BuildGroundTile(const GPSLocation& g, TerrainDrawStatistics* stats)
 {
     releaseAllTextures();
 
@@ -663,7 +732,7 @@ void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
 
     const GPSLocation g0(lat,lng);
 
-    auto addPts = [g,g0](Tile& t, int x, int y) {
+    auto addPts = [g,g0, stats](Tile& t, int x, int y) {
 
         t.addGPSPoint(g, g0 + GPSLocation(y,x));
         t.addGPSPoint(g, g0 + GPSLocation(y,x+1));
@@ -674,9 +743,15 @@ void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
         t.addGPSPoint(g, g0 + GPSLocation(y+1,x));
 
         t.createBuffers();
+        if constexpr (Measure)
+        {
+            ++stats->tileAllocations;
+            stats->positionBytes += t.getVertices().vertexBufferSize();
+            stats->uvBytes += t.getVertices().textureSize() * sizeof(std::pair<float, float>);
+        }
     };
 
-    auto editPts = [g,g0](Tile& t, int x, int y) {
+    auto editPts = [g,g0, stats](Tile& t, int x, int y) {
 
         t.editGPSPoint(0, g, g0 + GPSLocation(y,x));
         t.editGPSPoint(1, g, g0 + GPSLocation(y,x+1));
@@ -687,6 +762,12 @@ void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
         t.editGPSPoint(5, g, g0 + GPSLocation(y+1,x));
 
         t.updateBuffers();
+        if constexpr (Measure)
+        {
+            ++stats->tileReuses;
+            stats->positionBytes += t.getVertices().vertexBufferSize();
+            stats->uvBytes += t.getVertices().textureSize() * sizeof(std::pair<float, float>);
+        }
     };
 
     for( int x=-tileCount; x <= tileCount; ++x)
@@ -736,10 +817,9 @@ void Flat3DSphere::BuildGroundTile(const GPSLocation& g)
     }
 }
 
-void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
+template<bool Measure>
+void Flat3DSphere::renderTextures(float fHeight, bool dayLight, TerrainDrawStatistics* stats)
 {
-    consumeUnrealisedTextures();
-
     _renderer->camID = 0;
     _renderer->useProgram( _multTexShader);
 
@@ -757,6 +837,8 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
     _renderer->progId().sendUniform("urbanCentre2", _urbanCentres[2]);
 
     _renderer->bindTexture( dayLight? _texID->textureId() : _texNightID->textureId());
+    if constexpr (Measure)
+        ++stats->textureBinds;
 
 //    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
@@ -765,10 +847,14 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
     for(auto&item:_tiles)
     {
         Tile& t = item.second;
+        if constexpr (Measure)
+            ++stats->considered;
 
         if( !t.bRequired)
             continue;
 
+        if constexpr (Measure)
+            ++stats->required;
         if( t.tex == nullptr)
         {
             nullTextures.push_back(&t);
@@ -787,6 +873,13 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
         _renderer->bindTexture(t.tex->textureId(), 1);
 
         _renderer->drawArrays(GL_TRIANGLES, t.getVertices().vertexSize());
+        if constexpr (Measure)
+        {
+            ++stats->ready;
+            ++stats->draws;
+            ++stats->textureBinds;
+            stats->triangles += t.getVertices().vertexSize() / 3;
+        }
     }
 
     if( !nullTextures.empty())
@@ -804,6 +897,8 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
         _renderer->progId().sendUniform("urbanCentre2", _urbanCentres[2]);
 
         _renderer->bindTexture( dayLight? _texID->textureId() : _texNightID->textureId());
+        if constexpr (Measure)
+            ++stats->textureBinds;
 
         for(auto& t:nullTextures)
         {
@@ -814,6 +909,12 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
             _renderer->bindVertex(Renderer::TexCoord, 2);
 
             _renderer->drawArrays(GL_TRIANGLES, t->getVertices().vertexSize());
+            if constexpr (Measure)
+            {
+                ++stats->draws;
+                ++stats->fallbackDraws;
+                stats->triangles += t->getVertices().vertexSize() / 3;
+            }
         }
     }
 
@@ -826,10 +927,9 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight)
 
 }
 
-void Flat3DSphere::renderMap(float fHeight)
+template<bool Measure>
+void Flat3DSphere::renderMap(float fHeight, TerrainDrawStatistics* stats)
 {
-    consumeUnrealisedTextures();
-
     _renderer->camID = 0;
     _renderer->useProgram(_texshader);
 
@@ -851,9 +951,16 @@ void Flat3DSphere::renderMap(float fHeight)
     for (auto& item : _tiles)
     {
         Tile& t = item.second;
+        if constexpr (Measure)
+        {
+            ++stats->considered;
+            stats->required += t.bRequired;
+        }
         if (t.bRequired && t.tex)
             visibleTiles.push_back(&t);
     }
+    if constexpr (Measure)
+        stats->ready += visibleTiles.size();
 
     // The caller can stencil the first valid tile at each pixel. Draw detail before fallback.
     std::sort(visibleTiles.begin(), visibleTiles.end(), [](const Tile* a, const Tile* b) {
@@ -867,6 +974,12 @@ void Flat3DSphere::renderMap(float fHeight)
         _renderer->bindTexture(tile->tex->textureId());
 
         _renderer->drawArrays(GL_TRIANGLES, tile->getVertices().vertexSize());
+        if constexpr (Measure)
+        {
+            ++stats->draws;
+            ++stats->textureBinds;
+            stats->triangles += tile->getVertices().vertexSize() / 3;
+        }
     }
 
     _renderer->unBindBuffers();

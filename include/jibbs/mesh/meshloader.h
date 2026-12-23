@@ -49,6 +49,7 @@ public:
     void setExtractorHooks(std::function<void()> extractLambda, std::function<void()> unextractorLambda);
     void load(const QString& filename, const QString& skin = {}, const QString& defaultSkin = {});
     void draw(OpenGLShaderProgram& programId) const;
+    void draw(OpenGLShaderProgram& program, IndexedMeshDrawStatistics& stats) const;
     const std::vector<subMesh> &getMeshes() const;
     void addPivot(const QString& name, std::function<void(OpenGLMatrixStack &, pivotData&)> handler);
 

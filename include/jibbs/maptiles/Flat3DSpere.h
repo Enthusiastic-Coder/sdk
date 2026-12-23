@@ -22,7 +22,29 @@
 #include <memory>
 #include <array>
 #include <deque>
+#include <cstdint>
 #include <unordered_map>
+
+struct TerrainDrawStatistics
+{
+    std::int64_t rebuildNs = 0;
+    std::int64_t textureRealisationNs = 0;
+    std::int64_t submissionNs = 0;
+    std::uint64_t rebuilds = 0;
+    std::uint64_t considered = 0;
+    std::uint64_t required = 0;
+    std::uint64_t ready = 0;
+    std::uint64_t draws = 0;
+    std::uint64_t fallbackDraws = 0;
+    std::uint64_t triangles = 0;
+    std::uint64_t textureBinds = 0;
+    std::uint64_t tileAllocations = 0;
+    std::uint64_t tileReuses = 0;
+    std::uint64_t positionBytes = 0;
+    std::uint64_t uvBytes = 0;
+    std::uint64_t textureCreates = 0;
+    std::uint64_t placeholderLookups = 0;
+};
 
 class Flat3DSphere : public QObject
 {
@@ -33,6 +55,9 @@ public:
     void init();
 
     void render(const GPSLocation &g, bool dayLight, float tileFocalPixels = 0.0f, bool cockpitView = false);
+
+    void render(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView,
+                TerrainDrawStatistics& stats);
 
     void setDirty();
     void setCamera(EulerF cam);
@@ -65,15 +90,23 @@ private:
     void startNextTileDownload();
     void downloadTile(const QString& tileId, int idx);
     void discardPendingTile(const QString& tileId);
-    void BuildOpenStreetMapTile(const GPSLocation &g);
-    void BuildGroundTile(const GPSLocation &g);
-    void renderTextures(float fHeight, bool dayLight);
-    void renderMap(float fHeight);
+    template<bool Measure>
+    void BuildOpenStreetMapTile(const GPSLocation &g, TerrainDrawStatistics* stats);
+    template<bool Measure>
+    void BuildGroundTile(const GPSLocation &g, TerrainDrawStatistics* stats);
+    template<bool Measure>
+    void renderTextures(float fHeight, bool dayLight, TerrainDrawStatistics* stats);
+    template<bool Measure>
+    void renderMap(float fHeight, TerrainDrawStatistics* stats);
 
+    template<bool Measure>
+    void renderImpl(const GPSLocation& g, bool dayLight, float tileFocalPixels, bool cockpitView,
+                    TerrainDrawStatistics* stats);
     void releaseAllTextures();
     void updateTexture();
     void removeUnusedTextures();
-    void consumeUnrealisedTextures();
+    template<bool Measure>
+    void consumeUnrealisedTextures(TerrainDrawStatistics* stats);
 
 private:
 
