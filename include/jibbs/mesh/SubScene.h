@@ -23,8 +23,28 @@ struct IndexedMeshDrawStatistics
     std::uint64_t textureBinds = 0;
 };
 
+struct MeshUploadValidationStatistics
+{
+    std::uint64_t vertexSizeQueries = 0;
+    std::uint64_t indexSizeQueries = 0;
+};
+
+// Only install a counter around a measured render pass on its owning thread.
+class ScopedMeshUploadValidation
+{
+    Q_DISABLE_COPY_MOVE(ScopedMeshUploadValidation)
+public:
+    explicit ScopedMeshUploadValidation(MeshUploadValidationStatistics& statistics);
+    ~ScopedMeshUploadValidation();
+
+private:
+    MeshUploadValidationStatistics* const _previous;
+};
+
 class SubScene : private QOpenGLFunctions
 {
+    // Share the SubScene handle rather than shallow-copying a buffer away from its count.
+    Q_DISABLE_COPY_MOVE(SubScene)
 public:
     SubScene(std::string name, std::shared_ptr<std::vector<vertexData> > &vd, std::shared_ptr<std::vector<unsigned short> > &id, QString tex);
 
@@ -55,6 +75,7 @@ private:
     std::string _name;
     QOpenGLBuffer _vertexBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     QOpenGLBuffer _indexBuffer = QOpenGLBuffer(QOpenGLBuffer::IndexBuffer);
+    GLsizei _indexCount = 0;
     QString _texFilename;
     bool _isWheel = false;
     bool _isStrobe = false;

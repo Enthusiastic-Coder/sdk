@@ -1,7 +1,53 @@
 #include <jibbs/mesh/SubScene.h>
 #include <QOpenGLFunctions>
 #include <QOpenGLBuffer>
+#include <QOpenGLContext>
 #include <algorithm>
+#include <limits>
+#include <utility>
+
+namespace {
+thread_local MeshUploadValidationStatistics* uploadValidationStatistics = nullptr;
+
+bool uploadStaticBuffer(QOpenGLBuffer& buffer, const void* data, int bytes)
+{
+    if (!buffer.create())
+        return false;
+    buffer.setUsagePattern(QOpenGLBuffer::StaticDraw);
+    if (!buffer.bind())
+    {
+        buffer.destroy();
+        return false;
+    }
+
+    buffer.allocate(data, bytes);
+    if (auto* statistics = uploadValidationStatistics)
+    {
+        if (buffer.type() == QOpenGLBuffer::IndexBuffer)
+            ++statistics->indexSizeQueries;
+        else
+            ++statistics->vertexSizeQueries;
+    }
+
+    // QOpenGLBuffer::allocate() has no return value. Check the paired buffers once
+    // while bound, before publishing a draw count or releasing the CPU data.
+    const bool usable = buffer.size() == bytes;
+    buffer.release();
+    if (!usable)
+        buffer.destroy();
+    return usable;
+}
+}
+
+ScopedMeshUploadValidation::ScopedMeshUploadValidation(MeshUploadValidationStatistics& statistics)
+    : _previous(std::exchange(uploadValidationStatistics, &statistics))
+{
+}
+
+ScopedMeshUploadValidation::~ScopedMeshUploadValidation()
+{
+    uploadValidationStatistics = _previous;
+}
 
 SubScene::SubScene(std::string name, std::shared_ptr<std::vector<vertexData>>& vd, std::shared_ptr<std::vector<unsigned short>>& id, QString tex)
 {
@@ -39,28 +85,35 @@ SubScene::SubScene(std::string name, std::shared_ptr<std::vector<vertexData>>& v
 
 void SubScene::finalise()
 {
-    if( !_vd || !_id )
+    if (!_vd || !_id)
+        return; // Successfully realised scenes can be shared by several loaders.
+
+    _indexCount = 0;
+    if (_vd->empty() || _id->empty() || !QOpenGLContext::currentContext())
         return;
 
-    if( _vd->empty() || _id->empty())
+    static_assert(sizeof(unsigned short) == 2, "SubScene indices must match GL_UNSIGNED_SHORT");
+    constexpr auto maxBufferBytes = std::numeric_limits<int>::max();
+    const auto vertexCount = _vd->size();
+    const auto indexCount = _id->size();
+    if (vertexCount > maxBufferBytes / sizeof(vertexData)
+        || indexCount > maxBufferBytes / sizeof(unsigned short)
+        || indexCount > std::numeric_limits<GLsizei>::max())
         return;
 
     QOpenGLFunctions::initializeOpenGLFunctions();
+    const int vertexBytes = static_cast<int>(vertexCount * sizeof(vertexData));
+    const int indexBytes = static_cast<int>(indexCount * sizeof(unsigned short));
+    if (!uploadStaticBuffer(_vertexBuffer, _vd->data(), vertexBytes))
+        return;
+    if (!uploadStaticBuffer(_indexBuffer, _id->data(), indexBytes))
+    {
+        _vertexBuffer.destroy();
+        return;
+    }
 
-    _vertexBuffer.create();
-    _vertexBuffer.setUsagePattern(QOpenGLBuffer::StaticDraw);
-
-    _vertexBuffer.bind();
-    _vertexBuffer.allocate(_vd->data(), _vd->size()*sizeof(vertexData));
-    _vertexBuffer.release();
-
-    _indexBuffer.create();
-    _indexBuffer.setUsagePattern(QOpenGLBuffer::StaticDraw);
-
-    _indexBuffer.bind();
-    _indexBuffer.allocate(_id->data(), _id->size()*sizeof(unsigned short));
-    _indexBuffer.release();
-
+    // The validated allocation matches the exact, aligned byte size requested.
+    _indexCount = static_cast<GLsizei>(indexCount);
     _vd.reset();
     _id.reset();
 }
@@ -129,6 +182,15 @@ void SubScene::setPivotHandler(std::function<void(OpenGLMatrixStack &, pivotData
 template<bool Measure>
 void SubScene::drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshDrawStatistics* statistics)
 {
+    if (_indexCount == 0)
+        return;
+    // Qt clears this buffer handle when its GL share group is destroyed.
+    if (!_indexBuffer.isCreated())
+    {
+        _indexCount = 0;
+        return;
+    }
+
     //attribute vec3 vertex
     const int vertex = program.getAttribLocation("vertex");
     const int normal = program.getAttribLocation("normal");
@@ -151,7 +213,14 @@ void SubScene::drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshD
         glUniform1i(texture0,0);
     }
 
-    _vertexBuffer.bind();
+    if (!_vertexBuffer.bind())
+    {
+        // A different, non-sharing context cannot use this buffer. Only
+        // discard the metadata if Qt has actually invalidated the resource.
+        if (!_vertexBuffer.isCreated())
+            _indexCount = 0;
+        return;
+    }
 
     if( vertex >= 0)
     {
@@ -183,14 +252,19 @@ void SubScene::drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshD
         glVertexAttribPointer(UV,2,GL_FLOAT,GL_FALSE,sizeof(vertexData),(void*)(12*sizeof(float)));
     }
 
-    _indexBuffer.bind();
-    const auto indexBytes = _indexBuffer.size();
-    glDrawElements(GL_TRIANGLES, indexBytes / sizeof(unsigned short), GL_UNSIGNED_SHORT, 0);
-    if constexpr (Measure)
+    const bool indexBound = _indexBuffer.bind();
+    if (indexBound)
     {
-        ++statistics->calls;
-        if (indexBytes > 0)
-            statistics->triangles += indexBytes / sizeof(unsigned short) / 3;
+        glDrawElements(GL_TRIANGLES, _indexCount, GL_UNSIGNED_SHORT, 0);
+        if constexpr (Measure)
+        {
+            ++statistics->calls;
+            statistics->triangles += _indexCount / 3;
+        }
+    }
+    else if (!_indexBuffer.isCreated())
+    {
+        _indexCount = 0;
     }
 
     if(vertex >= 0)    glDisableVertexAttribArray(vertex);
@@ -200,7 +274,8 @@ void SubScene::drawImpl(OpenGLShaderProgram& program, GLuint texId, IndexedMeshD
     if(UV >= 0)    glDisableVertexAttribArray(UV);
 
     _vertexBuffer.release();
-    _indexBuffer.release();
+    if (indexBound)
+        _indexBuffer.release();
 }
 
 
