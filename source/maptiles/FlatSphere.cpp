@@ -1,6 +1,7 @@
 #include <jibbs/utilities/stdafx.h>
 #include <jibbs/opengl/OpenGLPipeline.h>
 #include <jibbs/maptiles/FlatSphere.h>
+#include <jibbs/maptiles/MapDrawStatistics.h>
 
 #include <QString>
 #include <QDebug>
@@ -41,6 +42,12 @@ void FlatSphere::addGPSPoint(const GPSLocation& gps, float x, float y, float cx,
 
 void FlatSphere::updateIndices(int dimX, int dimY)
 {
+    updateIndices<false>(dimX, dimY, nullptr);
+}
+
+template<bool Measure>
+void FlatSphere::updateIndices(int dimX, int dimY, MapDrawStatistics* stats)
+{
     _vertexBuffer.bind();
 
     if( _vertexBuffer.size() < _vertices.vertexBufferSize())
@@ -52,6 +59,13 @@ void FlatSphere::updateIndices(int dimX, int dimY)
     {
         _vertices.bufferVertex(_vertexBuffer);
         _vertices.bufferTexture(_textureBuffer);
+    }
+    if constexpr (Measure)
+    {
+        ++stats->bufferSizeQueries;
+        stats->vertexUploads += 2;
+        stats->vertexBytes += _vertices.vertexBufferSize()
+            + std::uint64_t(dimX) * dimY * sizeof(std::pair<float, float>);
     }
 
     if( _vertices.indexSize() != 0)
@@ -108,6 +122,12 @@ void FlatSphere::updateTexture()
 
 void FlatSphere::render()
 {
+    render<false>(nullptr);
+}
+
+template<bool Measure>
+void FlatSphere::render(MapDrawStatistics* stats)
+{
     if( _vertices.indexSize() == 0)
         return;
 
@@ -140,6 +160,11 @@ void FlatSphere::render()
 #endif
     _indexBuffer.bind();
     _renderer->drawElements(GL_TRIANGLES, _vertices.indexSize());
+    if constexpr (Measure)
+    {
+        ++stats->nativeDraws;
+        ++stats->textureBinds;
+    }
 #ifdef WIN32___
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 #endif
@@ -148,6 +173,9 @@ void FlatSphere::render()
 
     pipeline.Pop();
 }
+
+template void FlatSphere::updateIndices<true>(int, int, MapDrawStatistics*);
+template void FlatSphere::render<true>(MapDrawStatistics*);
 
 void FlatSphere::setAspectRatio(float f)
 {

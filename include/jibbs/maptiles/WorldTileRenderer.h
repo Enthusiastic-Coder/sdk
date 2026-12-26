@@ -18,6 +18,7 @@
 #include <memory>
 
 class RadarView;
+struct MapDrawStatistics;
 
 class WorldTileRenderer : public QObject, private QOpenGLFunctions
 {
@@ -30,6 +31,8 @@ public:
         std::array<QPointF, 4> screenCorners;
 
         bool updateBuffer(const std::array<QPointF, 4>& corners);
+        template<bool Measure>
+        bool updateBuffer(const std::array<QPointF, 4>& corners, MapDrawStatistics* stats);
 
         QOpenGLBuffer _vertexBuffer = QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
     };
@@ -46,9 +49,12 @@ public:
     void releaseAllTextures();
     void render(float compassValue, QPointF mid);
     void render(float compassValue);
+    template<bool Measure> void render(float compassValue, QPointF mid, MapDrawStatistics* stats);
+    template<bool Measure> void render(float compassValue, MapDrawStatistics* stats);
     void setSea(QColor c);
     void setGround(QColor c);
     void BuildGroundTile(int tileWidth, int tileHeight);
+    template<bool Measure> void BuildGroundTile(int tileWidth, int tileHeight, MapDrawStatistics* stats);
 
 private:
     bool _enabled = true;

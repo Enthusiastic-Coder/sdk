@@ -1,4 +1,5 @@
 #include <jibbs/opengl/QtTextureManager.h>
+#include <jibbs/maptiles/MapDrawStatistics.h>
 
 #include <QImage>
 #include <QDebug>
@@ -29,16 +30,32 @@ std::shared_ptr<QOpenGLTexture> QtTextureManager::peekTexture(const QString &fil
 
 std::shared_ptr<QOpenGLTexture> QtTextureManager::loadTexture(const QString &filename, QOpenGLTexture::Filter minFilter, QOpenGLTexture::Filter maxFilter)
 {
+    return loadTexture<false>(filename, minFilter, maxFilter, nullptr);
+}
+
+template<bool Measure>
+std::shared_ptr<QOpenGLTexture> QtTextureManager::loadTexture(const QString& filename, QOpenGLTexture::Filter minFilter,
+                                                             QOpenGLTexture::Filter maxFilter, MapDrawStatistics* stats)
+{
     auto texture = peekTexture(filename);
 
     if( texture)
+    {
+        if constexpr (Measure) ++stats->textureCacheHits;
         return texture;
+    }
 
+    if constexpr (Measure)
+    {
+        ++stats->textureCacheMisses;
+        ++stats->decodeRequests;
+    }
     QImage img = QImage(filename);
 
     if( img.isNull())
         return nullptr;
 
+    if constexpr (Measure) ++stats->textureCreationRequests;
     texture = std::make_shared<QOpenGLTexture>(img);
     texture->setMinMagFilters(minFilter, maxFilter);
     texture->setWrapMode(QOpenGLTexture::DirectionS, QOpenGLTexture::ClampToEdge);
@@ -48,3 +65,6 @@ std::shared_ptr<QOpenGLTexture> QtTextureManager::loadTexture(const QString &fil
 
     return texture;
 }
+
+template std::shared_ptr<QOpenGLTexture> QtTextureManager::loadTexture<true>(
+    const QString&, QOpenGLTexture::Filter, QOpenGLTexture::Filter, MapDrawStatistics*);

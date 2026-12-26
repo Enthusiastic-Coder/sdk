@@ -12,6 +12,8 @@
 
 #include <QOpenGLBuffer>
 
+struct MapDrawStatistics;
+
 class FlatSphere
 {
 public:
@@ -20,10 +22,12 @@ public:
     void clear();
     void addGPSPoint(const GPSLocation& gps, float x, float y, float cx, float cy);
     void updateIndices( int dimX, int dimY);
+    template<bool Measure> void updateIndices(int dimX, int dimY, MapDrawStatistics* stats);
 
     void setTextureMinMag(QOpenGLTexture::Filter minification, QOpenGLTexture::Filter magnification);
     void setMod(float r, float g, float b, float a);
     void render();
+    template<bool Measure> void render(MapDrawStatistics* stats);
     void setAspectRatio(float f);
     void setSea(float r, float g, float b, float a);
     void setGround(float r, float g, float b, float a);

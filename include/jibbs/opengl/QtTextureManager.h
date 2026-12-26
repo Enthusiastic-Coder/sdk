@@ -6,6 +6,8 @@
 #include <memory>
 #include <QOpenGLTexture>
 
+struct MapDrawStatistics;
+
 class QtTextureManager : private QOpenGLFunctions
 {
 public:
@@ -15,6 +17,9 @@ public:
     void init();
     std::shared_ptr<QOpenGLTexture> peekTexture(const QString& filename);
     std::shared_ptr<QOpenGLTexture> loadTexture(const QString& filename, QOpenGLTexture::Filter minFilter, QOpenGLTexture::Filter maxFilter);
+    template<bool Measure>
+    std::shared_ptr<QOpenGLTexture> loadTexture(const QString& filename, QOpenGLTexture::Filter minFilter,
+                                               QOpenGLTexture::Filter maxFilter, MapDrawStatistics* stats);
 
 private:
     QString _name;

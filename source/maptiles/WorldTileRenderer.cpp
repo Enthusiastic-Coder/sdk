@@ -1,6 +1,7 @@
 #include <jibbs/utilities/stdafx.h>
 #include <jibbs/opengl/OpenGLPipeline.h>
 #include <jibbs/maptiles/WorldTileRenderer.h>
+#include <jibbs/maptiles/MapDrawStatistics.h>
 
 #include <QDebug>
 #include <algorithm>
@@ -93,6 +94,12 @@ void WorldTileRenderer::setEnabled(bool enabled)
 
 bool WorldTileRenderer::Tile::updateBuffer(const std::array<QPointF, 4>& corners)
 {
+    return updateBuffer<false>(corners, nullptr);
+}
+
+template<bool Measure>
+bool WorldTileRenderer::Tile::updateBuffer(const std::array<QPointF, 4>& corners, MapDrawStatistics* stats)
+{
     const bool allocate = !_vertexBuffer.isCreated();
     if (!allocate && screenCorners == corners)
         return true;
@@ -117,12 +124,23 @@ bool WorldTileRenderer::Tile::updateBuffer(const std::array<QPointF, 4>& corners
     }
     else
         _vertexBuffer.write(0, vertices, sizeof(vertices));
+    if constexpr (Measure)
+    {
+        ++stats->vertexUploads;
+        stats->vertexBytes += sizeof(vertices);
+    }
     _vertexBuffer.release();
     screenCorners = corners;
     return true;
 }
 
 void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
+{
+    BuildGroundTile<false>(tileWidth, tileHeight, nullptr);
+}
+
+template<bool Measure>
+void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight, MapDrawStatistics* stats)
 {
     releaseAllTextures();
     if (!_enabled)
@@ -136,6 +154,7 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
         // The bundled SRTM tiles cover latitudes -54 through 59.
         for (int y = std::max(lat - tileHeight, -54); y < std::min(lat + tileHeight, 60); ++y)
         {
+            if constexpr (Measure) ++stats->tileCandidates;
             const std::array<QPointF, 4> corners = {
                 _toScreenCallBack(GPSLocation(y, x)),
                 _toScreenCallBack(GPSLocation(y, x + 1)),
@@ -148,7 +167,11 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
                 [](const QPointF& a, const QPointF& b) { return a.y() < b.y(); });
             const QRectF bounds(QPointF(left->x(), top->y()), QPointF(right->x(), bottom->y()));
             if (!bounds.intersects(viewport))
+            {
+                if constexpr (Measure) ++stats->tileRejected;
                 continue;
+            }
+            if constexpr (Measure) ++stats->tileAccepted;
 
             const QString filename = QStringLiteral(":/dim600/%1%2/%1%2%3%4.png")
                     .arg(y >= 0 ? "n" : "s")
@@ -158,23 +181,45 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight)
             auto it = _textures.find(filename);
             if (it == _textures.end())
             {
-                auto texture = _texManager->loadTexture(filename, _minification, _magnification);
+                if constexpr (Measure) ++stats->tileCacheMisses;
+                auto texture = [&] {
+                    if constexpr (Measure)
+                        return _texManager->loadTexture<true>(filename, _minification, _magnification, stats);
+                    else
+                        return _texManager->loadTexture(filename, _minification, _magnification);
+                }();
                 if (!texture)
+                {
+                    if constexpr (Measure) ++stats->tileLoadFailures;
                     continue;
+                }
                 it = _textures.try_emplace(filename).first;
                 it->second.tex = std::move(texture);
             }
-            it->second.bRequired = it->second.updateBuffer(corners);
+            else if constexpr (Measure) ++stats->tileCacheHits;
+            it->second.bRequired = it->second.updateBuffer<Measure>(corners, stats);
         }
     }
 }
 
 void WorldTileRenderer::render(float compassValue)
 {
-    render(compassValue, QPointF(_width/2.0f, _height/2.0f));
+    render<false>(compassValue, nullptr);
+}
+
+template<bool Measure>
+void WorldTileRenderer::render(float compassValue, MapDrawStatistics* stats)
+{
+    render<Measure>(compassValue, QPointF(_width/2.0f, _height/2.0f), stats);
 }
 
 void WorldTileRenderer::render(float compassValue, QPointF mid)
+{
+    render<false>(compassValue, mid, nullptr);
+}
+
+template<bool Measure>
+void WorldTileRenderer::render(float compassValue, QPointF mid, MapDrawStatistics* stats)
 {
     if( !_enabled)
         return;
@@ -218,13 +263,23 @@ void WorldTileRenderer::render(float compassValue, QPointF mid)
         glBindTexture(GL_TEXTURE_2D, t.tex->textureId());
 
         _renderer->drawElements(GL_TRIANGLES, _indexBuffer.size()/sizeof(unsigned short));
+        if constexpr (Measure)
+        {
+            ++stats->nativeDraws;
+            ++stats->textureBinds;
+            ++stats->bufferSizeQueries;
+        }
     }
 
     _renderer->unBindBuffers();
     glBindTexture(GL_TEXTURE_2D, 0);
+    if constexpr (Measure) ++stats->textureBinds;
 
     pipeline.Pop();
 }
+
+template void WorldTileRenderer::BuildGroundTile<true>(int, int, MapDrawStatistics*);
+template void WorldTileRenderer::render<true>(float, MapDrawStatistics*);
 
 void WorldTileRenderer::setSea(QColor c)
 {
