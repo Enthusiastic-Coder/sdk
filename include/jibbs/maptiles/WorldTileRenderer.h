@@ -45,6 +45,7 @@ public:
     void setGPSOrigin(GPSLocation location);
     void setGPSToScreenCallBack(std::function<QPointF(GPSLocation)> callBack);
     void setEnabled(bool enabled);
+    bool groundTilesComplete() const { return _groundTilesComplete; }
 
     void releaseAllTextures();
     void render(float compassValue, QPointF mid);
@@ -58,6 +59,7 @@ public:
 
 private:
     bool _enabled = true;
+    bool _groundTilesComplete = false;
     GPSLocation  _getGPSOrigin;
     float _width = 0;
     float _height = 0;

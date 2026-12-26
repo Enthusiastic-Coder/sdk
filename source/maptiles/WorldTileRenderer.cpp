@@ -143,6 +143,7 @@ template<bool Measure>
 void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight, MapDrawStatistics* stats)
 {
     releaseAllTextures();
+    _groundTilesComplete = true;
     if (!_enabled)
         return;
 
@@ -190,6 +191,7 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight, MapDrawSt
                 }();
                 if (!texture)
                 {
+                    _groundTilesComplete = false;
                     if constexpr (Measure) ++stats->tileLoadFailures;
                     continue;
                 }
@@ -198,6 +200,7 @@ void WorldTileRenderer::BuildGroundTile(int tileWidth, int tileHeight, MapDrawSt
             }
             else if constexpr (Measure) ++stats->tileCacheHits;
             it->second.bRequired = it->second.updateBuffer<Measure>(corners, stats);
+            _groundTilesComplete &= it->second.bRequired;
         }
     }
 }
