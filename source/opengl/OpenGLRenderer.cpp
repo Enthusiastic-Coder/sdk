@@ -4,6 +4,7 @@
 
 #include <QOpenGLFunctions>
 #include <QOpenGLBuffer>
+#include <cstdint>
 
 OpenGLShaderProgram Renderer::nullShader;
 
@@ -82,7 +83,8 @@ void Renderer::bindGenericBuffer(int attribType, int attribSize, GLsizei stride,
         return;
 
     glEnableVertexAttribArray(attribId);
-    glVertexAttribPointer(attribId, attribSize, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offset));
+    glVertexAttribPointer(attribId, attribSize, GL_FLOAT, GL_FALSE, stride,
+                          reinterpret_cast<const void*>(static_cast<std::intptr_t>(offset)));
 }
 
 void Renderer::unBindBuffers()
