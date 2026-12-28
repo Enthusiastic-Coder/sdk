@@ -821,7 +821,15 @@ template<bool Measure>
 void Flat3DSphere::renderTextures(float fHeight, bool dayLight, TerrainDrawStatistics* stats)
 {
     _renderer->camID = 0;
-    _renderer->useProgram( _multTexShader);
+    _renderer->useProgram(_cityLights ? _cityLights->multi : _multTexShader);
+    if (_cityLights)
+    {
+        _renderer->bindTexture(_cityLights->texture, 2);
+        _renderer->progId().sendUniform("cityMap", 2);
+        _renderer->progId().sendUniform("cityStrength", _cityLights->strength);
+        if constexpr (Measure)
+            ++stats->textureBinds;
+    }
 
     OpenGLPipeline& pipeline = OpenGLPipeline::Get(_renderer->camID);
     pipeline.Push();
@@ -831,7 +839,7 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight, TerrainDrawStati
     pipeline.bindMatrices(_renderer->progId());
     _renderer->progId().sendUniform("Color", _mod.r, _mod.g, _mod.b, _mod.a);
     _renderer->progId().sendUniform("texture0", 0);
-    _renderer->progId().sendUniform("texture2", 1);
+    _renderer->progId().sendUniform("tileMask", 1);
     _renderer->progId().sendUniform("urbanCentre0", _urbanCentres[0]);
     _renderer->progId().sendUniform("urbanCentre1", _urbanCentres[1]);
     _renderer->progId().sendUniform("urbanCentre2", _urbanCentres[2]);
@@ -885,7 +893,13 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight, TerrainDrawStati
     if( !nullTextures.empty())
     {
         _renderer->camID = 0;
-        _renderer->useProgram( _texshader);
+        _renderer->useProgram(_cityLights ? _cityLights->single : _texshader);
+        if (_cityLights)
+        {
+            // Unit 2 remains bound across both terrain paths.
+            _renderer->progId().sendUniform("cityMap", 2);
+            _renderer->progId().sendUniform("cityStrength", _cityLights->strength);
+        }
 
         pipeline.bindMatrices(_renderer->progId());
 
@@ -921,6 +935,8 @@ void Flat3DSphere::renderTextures(float fHeight, bool dayLight, TerrainDrawStati
     _renderer->unBindBuffers();
     _texID->release();
     _texNightID->release();
+    if (_cityLights)
+        _renderer->bindTexture(0, 2);
 
     pipeline.Pop();
 //    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);

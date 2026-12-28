@@ -63,6 +63,13 @@ public:
     void setCamera(EulerF cam);
     void setTextureMinMag(QOpenGLTexture::Filter minification, QOpenGLTexture::Filter magnification);
     void setMod(float r, float g, float b, float a);
+    // Borrowed from the view only during built-in terrain submission.
+    struct CityLights {
+        OpenGLShaderProgram multi, single;
+        GLuint texture = 0;
+        float strength = 0;
+    };
+    void setCityLights(CityLights* lights) { _cityLights = lights; }
     void setUrbanCentres(const std::array<Vector4F, 3>& centres) { _urbanCentres = centres; }
 
     bool getTileActive() const;
@@ -127,6 +134,7 @@ private:
     std::unique_ptr<Renderer> _renderer;
     QOpenGLTexture::Filter _minification = QOpenGLTexture::LinearMipMapNearest;
     QOpenGLTexture::Filter _magnification = QOpenGLTexture::Linear;
+    CityLights* _cityLights = nullptr;
     color3 _mod;
     std::array<Vector4F, 3> _urbanCentres{
         Vector4F(0, 0, 0, 0), Vector4F(0, 0, 0, 0), Vector4F(0, 0, 0, 0)

@@ -17,6 +17,8 @@ public:
     OpenGLShaderProgram& operator=(const OpenGLShaderProgram& rhs) = delete;
 
 	void clear();
+    // Only for disposal after losing the owning GL share group.
+    void abandonHandles() { _programShaderID = _vertexShaderID = _fragmentShaderID = 0; }
     bool loadFiles(const std::string &vertex, const std::string &fragment);
     bool loadSrc(const std::string &vertex, std::string fragment);
 
