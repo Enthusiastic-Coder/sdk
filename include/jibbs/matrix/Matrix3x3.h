@@ -1,6 +1,8 @@
 #pragma once
 
 #include <limits>
+#include <cmath>
+#include <utility>
 
 template<typename T> class Matrix4x4;
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -26,6 +28,7 @@ public:
     T		det(void);
     Matrix3x3<T>	Transpose(void) const;
     Matrix3x3<T>	Inverse(void) const;
+    bool TryInverse(Matrix3x3& result) const;
     void		Reset();
 
     Matrix3x3& LoadIdentity();
@@ -149,28 +152,71 @@ inline Matrix3x3<T> Matrix3x3<T>::Transpose(void) const
     return Matrix3x3<T>(e11,e21,e31,e12,e22,e32,e13,e23,e33);
 }
 
+// Uniform scaling keeps pivot decisions independent of the matrix's units.
+// Compute in at least double precision, including for Matrix3x3F.
+template<typename T>
+inline bool Matrix3x3<T>::TryInverse(Matrix3x3& result) const
+{
+    using W = decltype(T{} + double{});
+    const W eps = std::numeric_limits<T>::epsilon();
+    W a[3][6] = {{e11,e12,e13,1,0,0}, {e21,e22,e23,0,1,0}, {e31,e32,e33,0,0,1}};
+    W scale = 0;
+    for (auto& row : a)
+        for (int j=0; j<3; ++j) {
+            if (!std::isfinite(row[j])) return false;
+            if (std::abs(row[j]) > scale) scale = std::abs(row[j]);
+        }
+    if (scale == 0 || eps == 0) return false;
+
+    W norm = 0;
+    for (auto& row : a) {
+        W sum = 0;
+        for (int j=0; j<3; ++j) sum += std::abs(row[j] /= scale);
+        if (sum > norm) norm = sum;
+    }
+
+    // Gauss-Jordan with partial pivoting on [A/scale | I].
+    for (int k=0; k<3; ++k) {
+        int pivot = k;
+        for (int i=k+1; i<3; ++i)
+            if (std::abs(a[i][k]) > std::abs(a[pivot][k])) pivot = i;
+        if (std::abs(a[pivot][k]) <= eps) return false;
+        if (pivot != k)
+            for (int j=0; j<6; ++j) std::swap(a[k][j], a[pivot][j]);
+        const W divisor = a[k][k];
+        for (auto& v : a[k]) v /= divisor;
+        for (int i=0; i<3; ++i) {
+            if (i == k) continue;
+            const W factor = a[i][k];
+            for (int j=0; j<6; ++j) a[i][j] -= factor * a[k][j];
+        }
+    }
+
+    // Reject when the estimated condition consumes the last four guard bits.
+    T out[3][3];
+    for (int i=0; i<3; ++i) {
+        W sum = 0;
+        for (int j=0; j<3; ++j) {
+            const W v = a[i][j+3];
+            sum += std::abs(v);
+            const W x = v / scale;
+            if (!std::isfinite(x) || std::abs(x) > (std::numeric_limits<T>::max)()) return false;
+            out[i][j] = static_cast<T>(x);
+        }
+        if (norm * sum * eps >= W(1)/16) return false;
+    }
+    result = Matrix3x3(out[0][0],out[0][1],out[0][2],
+                       out[1][0],out[1][1],out[1][2],
+                       out[2][0],out[2][1],out[2][2]);
+    return true;
+}
+
 template<typename T>
 inline Matrix3x3<T> Matrix3x3<T>::Inverse(void) const
 {
-    T	d = e11*e22*e33 -
-            e11*e32*e23 +
-            e21*e32*e13 -
-            e21*e12*e33 +
-            e31*e12*e23 -
-            e31*e22*e13;
-
-    if (fabs(d) < std::numeric_limits<float>::epsilon() )
-        d = 1;
-
-    return	Matrix3x3<T>(	(e22*e33-e23*e32)/d,
-                                -(e12*e33-e13*e32)/d,
-                                (e12*e23-e13*e22)/d,
-                                -(e21*e33-e23*e31)/d,
-                                (e11*e33-e13*e31)/d,
-                                -(e11*e23-e13*e21)/d,
-                                (e21*e32-e22*e31)/d,
-                                -(e11*e32-e12*e31)/d,
-                                (e11*e22-e12*e21)/d );
+    Matrix3x3 result; // Zero sentinel on failure. Prefer TryInverse for new code.
+    TryInverse(result);
+    return result;
 }
 
 template<typename T>
